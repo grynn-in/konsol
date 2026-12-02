@@ -305,3 +305,101 @@ def test_two_source_problems_are_both_named(env):
     env.state.cycles[SOURCE].update(scenario_id="FC", fiscal_year=2026)
     raised = _refused(env, Invalid)
     assert "is of scenario FC" in str(raised.value) and "is of FY2026" in str(raised.value)
+
+
+# ── B: the write ─────────────────────────────────────────────────────────
+
+
+def test_the_source_is_read_after_the_guards_in_a_stated_order(env):
+    env.mod.copy_entries(TARGET, SOURCE)
+    kinds = [e[0] for e in env.log if e[0] in ("lock cycle", "lock entries", "read")]
+    assert kinds[:2] == ["lock cycle", "lock entries"] and kinds[2:] == ["read", "read"], kinds
+    reads = _source_reads(env.log)
+    assert [r[1] for r in reads] == ["Budget Entry", "Budget Entry Line"]
+    assert all(r[3] for r in reads)
+
+
+def test_plan_is_called_as_a_whole_slice_table_without_file_lines(env):
+    env.mod.copy_entries(TARGET, SOURCE)
+    (call,) = env.state.plan_calls
+    assert (call["form_basis"], call["form_as_of"], call["name_lines"], call["whole_slices"]) == \
+        ("", None, False, True)
+    header = call["table"][0]
+    assert "as_of_date" not in header
+    # Only the dimensions a line uses are columns.
+    assert "dim_region" in header and "dim_product" not in header
+
+
+def test_the_inserted_entries_carry_the_stamps_and_lines(env):
+    out = env.mod.copy_entries(TARGET, SOURCE)
+    assert out == {"entries": 2, "lines": 3, "skipped_empty": 0}
+    e1, e2 = env.state.inserted
+    for e in (e1, e2):
+        assert (e.cycle, e.data_area_id, e.layer, e.source, e.copied_from_cycle) == \
+            (TARGET, "E1", "base", "Copy", SOURCE)
+        assert not e.budget_upload
+        assert (e.currency, e.amount_basis) == ("EUR", "Period movement")
+    assert (e1.fiscal_period, e2.fiscal_period) == (1, 2)
+    assert [(ln["main_account"], ln["debit"], ln["credit"], ln.get("dim_region")) for ln in e1.lines] == \
+        [("4000", 100.0, 0.0, "NORTH"), ("5000", 0.0, 40.0, "")]
+    assert [ln["main_account"] for ln in e2.lines] == ["4000"]
+
+
+def test_entries_are_inserted_as_judged_and_ytd_is_judged_at_the_end(env):
+    env.mod.copy_entries(TARGET, SOURCE)
+    inserts = [e for e in env.log if e[0] == "insert"]
+    assert inserts and all(judged and at_end for _, _, judged, at_end in inserts), inserts
+    assert env.log[-1] == ("ytd at end", [(TARGET, "E1", "base")])
+    assert ("commit",) not in env.log, "the request commits"
+
+
+def test_a_forecast_carries_the_targets_as_of_date(env):
+    for name in (TARGET, SOURCE):
+        env.state.cycles[name].update(scenario_type="forecast")
+    env.state.cycles[TARGET]["as_of_date"] = "2027-03-31"
+    env.state.cycles[SOURCE]["as_of_date"] = "2026-12-31"   # another round: accepted (Q1)
+    env.mod.copy_entries(TARGET, SOURCE)
+    (call,) = env.state.plan_calls
+    assert call["form_as_of"] == "2027-03-31"
+    header = call["table"][0]
+    i = header.index("as_of_date")
+    assert {row[i] for row in call["table"][1:]} == {"2027-03-31"}
+
+
+def test_one_refused_group_inserts_nothing(env):
+    env.state.refuse = {Key("BUD", 2027, "E1", "base", 2)}
+    with pytest.raises(Invalid) as raised:
+        env.mod.copy_entries(TARGET, SOURCE)
+    assert "Entity E1, layer base, period 2: refused E1 P2" in str(raised.value)
+    assert env.state.inserted == []
+
+
+def test_a_denial_is_a_permission_error(env):
+    env.state.refuse = {Key("BUD", 2027, "E1", "base", 1)}
+    env.state.deny = {Key("BUD", 2027, "E1", "base", 2)}
+    with pytest.raises(Denied) as raised:
+        env.mod.copy_entries(TARGET, SOURCE)
+    assert "denied E1 P2" in str(raised.value) and "refused" not in str(raised.value)
+    assert env.state.inserted == []
+
+
+def test_a_group_resolved_to_another_cycle_is_refused(env):
+    env.state.plan_cycle = "BC-OTHER"
+    with pytest.raises(Invalid) as raised:
+        env.mod.copy_entries(TARGET, SOURCE)
+    assert "BC-OTHER" in str(raised.value)
+    assert env.state.inserted == []
+
+
+def test_entries_without_lines_are_skipped_and_counted(env):
+    env.state.entries.append(_entry("E-3", "E1", "base", 3))
+    out = env.mod.copy_entries(TARGET, SOURCE)
+    assert out == {"entries": 2, "lines": 3, "skipped_empty": 1}
+
+
+def test_a_source_with_no_lines_is_refused(env):
+    env.state.lines = []
+    with pytest.raises(Invalid) as raised:
+        env.mod.copy_entries(TARGET, SOURCE)
+    assert "no Budget Entry line" in str(raised.value)
+    assert env.state.plan_calls == [] and env.state.inserted == []
