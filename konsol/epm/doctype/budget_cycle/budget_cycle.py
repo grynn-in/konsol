@@ -223,8 +223,33 @@ class BudgetCycle(Document):
 
     def onload(self):
         """Entries change without a Cycle save, so the form counts them when
-        it opens."""
+        it opens.
+
+        ``cycle_in_first_state`` tells the form whether budget writers take
+        rows now (the Copy Entries From button, konsol#527): a draft in its
+        workflow's first state, judged by the rule assert_cycle_draft applies
+        (budget_bulk_model.cycle_pending_refusal over the installed workflow),
+        never by a state name in the client: a site may rename the states."""
         self.entry_count = self._count_entries()
+        self.set_onload("cycle_in_first_state", self._in_first_state())
+
+    def _in_first_state(self):
+        if int(self.get("docstatus") or 0) != 0:
+            return False
+        state = self.get("workflow_state")
+        # A blank state is the first state, as assert_cycle_draft reads it.
+        if not state:
+            return True
+        from konsol import budget_intake
+
+        try:
+            workflow = budget_intake.cycle_workflow()
+        except frappe.ValidationError:
+            # A workflow keeping its state in another field: every budget
+            # write refuses, naming the fix. The form still opens.
+            return False
+        row = {"name": self.name, "docstatus": 0, "workflow_state": state}
+        return M.cycle_pending_refusal(row, workflow) is None
 
     def before_submit(self):
         """Approve is the submit (the workflow's Approve calls doc.submit(),

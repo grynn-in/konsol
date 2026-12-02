@@ -13,10 +13,12 @@ frappe.ui.form.on("Budget Cycle", {
         // konsol#527 T7: copy a cancelled Cycle's entries into an empty draft.
         // entry_count is counted when the form opens and on save (validate),
         // so an empty Cycle reads 0 here; copy_entries re-checks on the server.
-        const is_draft = !frm.doc.workflow_state || frm.doc.workflow_state === "Draft";
+        // cycle_in_first_state is set by the server's onload over the
+        // installed workflow: a site may rename its states (review 2).
+        const in_first_state = !!(frm.doc.__onload && frm.doc.__onload.cycle_in_first_state);
         const show = !frm.is_new()
             && frm.doc.docstatus === 0
-            && is_draft
+            && in_first_state
             && !frm.doc.entry_count
             && frappe.model.can_create("Budget Entry");
         if (!show) return;
