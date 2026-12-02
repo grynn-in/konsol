@@ -72,7 +72,7 @@ A formula written without them shows `#VALUE!` and names the missing argument.
 
 With `scenario` set to `consolidated`, `measure` picks one of three readings. Leave it blank for the first.
 
-- `consolidated_amount` (the default) is the period's movement: what the group booked in that period.
+- `consolidated_amount` (the shipped default; a site may choose another) is the period's movement: what the group booked in that period.
 - `period_end_amount` is the balance at the end of the period, built up from the start of the books. For a balance-sheet account it is the closing balance. For a P&L account it is the result to date, and it stays that way until the year-end close moves the result into equity.
 - `ytd_amount` is the movement from the year's first period (Opening included) up to the period you read. For a balance-sheet account that is the change since the start of the year. For a P&L account it is the year's result so far.
 

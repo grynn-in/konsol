@@ -1,7 +1,7 @@
 """konsol#607 KB4 and KB5: the add-in and the handbook name the consolidated measures.
 
-K.EPM's `measure` tooltip lists the three measures of the `consolidated`
-Dataset and says what a movement is; the add-in handbook page has a short
+K.EPM's `measure` tooltip says which kinds of measure exist and points to
+the Handbook; the add-in handbook page has a short
 "Consolidated measures" section naming all three.
 """
 import json
@@ -22,19 +22,15 @@ def _epm_measure_description():
     return param["description"]
 
 
-def test_epm_measure_description_names_the_three_consolidated_measures():
+def test_epm_measure_description_describes_the_kinds_without_naming_codes():
+    # konsol#105 Decision 1: each Dataset declares its own default, so the
+    # tooltip names no measure code (test_hierarchy_query pins that); it says
+    # which kinds exist and points to the Handbook, which lists the codes.
     text = _epm_measure_description()
+    for word in ("movement", "period-end", "year-to-date", "Handbook"):
+        assert word in text, word
     for name in MEASURES:
-        assert name in text, name
-    assert "movement" in text
-
-
-def test_epm_measure_description_is_the_agreed_wording():
-    assert _epm_measure_description() == (
-        "Measure; blank = the Dataset's default. consolidated: "
-        "consolidated_amount (default) = the period's movement; "
-        "period_end_amount = balance at period end, from inception; "
-        "ytd_amount = movement from the year's first period to this period.")
+        assert name not in text, name
 
 
 def test_handbook_page_has_a_consolidated_measures_section_naming_all_three():

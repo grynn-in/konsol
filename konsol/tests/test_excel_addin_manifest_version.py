@@ -22,8 +22,8 @@ TEMPLATE = os.path.join(APP_DIR, "excel_addin_manifest.template.xml")
 #: 2.0.6.0 (konsol#618 review): functions.json unchanged; the server moves into
 #: the workbook and functions.js survives a cached page without server.js, so a
 #: new Version makes Excel take the new files. 2.0.7.0 (konsol#607 KB4):
-#: K.EPM's measure tooltip names the three consolidated measures.
-SHIPPED = ("2bbbee8c560352b2", "2.0.7.0")
+#: K.EPM's measure tooltip describes the measure kinds (konsol#607).
+SHIPPED = ("4a2cf5556f23f02e", "2.0.7.0")
 
 
 def _version():
