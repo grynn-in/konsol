@@ -55,8 +55,11 @@ def test_js_button_guard():
     content = _js()
     assert "frm.is_new()" in content
     assert re.search(r"frm\.doc\.docstatus\s*===?\s*0", content)
-    assert "workflow_state" in content
-    assert '"Draft"' in content
+    # konsol#527 review 2: the first state is the server's judgement over the
+    # installed workflow, never a state name in the client.
+    assert "frm.doc.__onload" in content and "cycle_in_first_state" in content
+    assert "workflow_state" not in content
+    assert '"Draft"' not in content
     assert 'frappe.model.can_create("Budget Entry")' in content
 
 
