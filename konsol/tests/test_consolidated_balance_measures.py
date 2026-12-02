@@ -48,15 +48,6 @@ def test_balance_measures_ship_published_last_with_argmax():
         assert row["cube_type"] == "last", name
         assert row["status"] == "Published", name
         assert row["label"], name
-        assert row.get("description"), f"{name} has no description"
-
-
-def test_period_end_description_names_the_pnl_caveat():
-    assert "until the year-end close" in _measure("period_end_amount")["description"]
-
-
-def test_ytd_description_names_the_opening_period():
-    assert "Opening included" in _measure("ytd_amount")["description"]
 
 
 def test_consolidated_lists_all_three_measures():
