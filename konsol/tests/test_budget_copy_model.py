@@ -174,3 +174,42 @@ def test_exactly_cap_has_no_tail():
     report = {"report": [item(errors=[f"e{i}" for i in range(20)])]}
     assert "more" not in M.refusal_message(report)[0]
 
+
+# ── review 3: copy_table's output read by the real split_table ─────────────
+# test_budget_copy's plan stub zips the header itself and takes any column;
+# this reads the real table through the real budget file contract.
+
+
+def _declared(name):
+    return {"dimension_name": name, "status": "Published", "in_budget": 1, "in_trial_balance": 0}
+
+
+def test_the_table_reads_through_the_real_split_table():
+    from decimal import Decimal
+
+    from konsol import budget_bulk_model as B
+
+    ytd = "Year-to-date movement"
+    entries = [entry("A", period=1), entry("B", period=2)]
+    for e in entries:
+        e.update(scenario="FC", amount_basis=ytd)
+    lines = [line("A", 1, "4000", debit=1234.5, description="Rent", dim_project="P1"),
+             line("A", 2, "5000", credit=0.1),
+             line("B", 1, "4000", debit=2469.0, dim_project="P2")]
+    rows, empty = M.copy_table(entries, lines, ["dim_project", "dim_region"], as_of="2026-06-30")
+    assert_eq(empty, [])
+    groups = B.split_table(rows, [_declared("dim_project")])
+    assert_eq(list(groups), [("FC", 2026, "E1", "Base", 1), ("FC", 2026, "E1", "Base", 2)])
+    p1, p2 = groups.values()
+    a, b = p1
+    assert_eq((a["main_account"], a["debit"], a["credit"]), ("4000", Decimal("1234.5"), Decimal("0")))
+    assert_eq((b["main_account"], b["debit"], b["credit"]), ("5000", Decimal("0"), Decimal("0.1")))
+    assert all(isinstance(r[k], Decimal) for r in (a, b, p2[0]) for k in ("debit", "credit"))
+    assert_eq((a["description"], b["description"]), ("Rent", ""))
+    assert_eq((a["dim_project"], b["dim_project"], p2[0]["dim_project"]), ("P1", "", "P2"))
+    assert "dim_region" not in a, "an unused dimension is no column"
+    for row in (a, b, p2[0]):
+        assert_eq((row["amount_basis"], row["as_of_date"], row["currency"]), (ytd, "2026-06-30", "USD"))
+    assert_eq(B.group_as_of(p1), ("2026-06-30", None))
+    assert_eq(B.group_basis(p2), ytd)
+
