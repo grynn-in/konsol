@@ -235,16 +235,25 @@ def freeze_message(run, frozen_at):
 def _load_run(name):
     if not frappe.db.exists("Cost Allocation Run", name):
         frappe.throw("Cost Allocation Run %s does not exist." % name)
-    return frappe.get_doc("Cost Allocation Run", name)
+    run = frappe.get_doc("Cost Allocation Run", name)
+    run.check_permission("read")
+    return run
 
 
 def _member_label(run):
     return frappe.db.get_value("Dimension", run.allocation_dimension, "label") or run.allocation_dimension
 
 
+#: amount is Decimal(38,16): FORMAT JSON writes a Decimal as a bare number
+#: unless quoted, and json.loads would read it as a float, so a 1/3 split would
+#: sum a few 1e-13 off and the conservation line would report a difference
+#: that is not there. Quoted, every amount arrives as exact text.
+_SETTINGS = {"output_format_json_quote_decimals": 1}
+
+
 def _read(sql, params):
     try:
-        return ch_read.rows(sql, params)
+        return ch_read.rows(sql, params, settings=_SETTINGS)
     except Exception as e:  # noqa: BLE001 — a failure is never "no rows"
         if ch_read.not_built(e):
             raise _NotBuilt() from e
