@@ -68,6 +68,18 @@ A formula written without them shows `#VALUE!` and names the missing argument.
 =K.EPMSAVE(1000, "E1", 2026, 9, "6100", "FC26", "base", , , , "EUR", "Movement", "2026-06-30")
 ```
 
+## Consolidated measures
+
+With `scenario` set to `consolidated`, `measure` picks one of three readings. Leave it blank for the first.
+
+- `consolidated_amount` (the default) is the period's movement: what the group booked in that period.
+- `period_end_amount` is the balance at the end of the period, built up from the start of the books. For a balance-sheet account it is the closing balance. For a P&L account it is the result to date, and it stays that way until the year-end close moves the result into equity.
+- `ytd_amount` is the movement from the year's first period (Opening included) up to the period you read. For a balance-sheet account that is the change since the start of the year. For a P&L account it is the year's result so far.
+
+A read of the whole year (`FY`) gives the last Regular period's value for `period_end_amount` and `ytd_amount`: P12, or P13 in a 13-period year. It does not add the periods together. `consolidated_amount` over `FY` is the sum of the movements.
+
+A P&L account that the year-end close has cleared reads 0 at the Closing period. A period after the group's last consolidated period also reads 0, not an error (konsol#632 tracks refusing it).
+
 ## Reports
 
 The pane's **Reports** panel paints two templates:
