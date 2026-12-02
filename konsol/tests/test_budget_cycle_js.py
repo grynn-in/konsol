@@ -62,3 +62,10 @@ def test_js_button_guard():
 
 def test_js_guard_checks_empty_cycle():
     assert "entry_count" in _js()
+
+
+def test_js_alert_reports_empty_entries():
+    # konsol#527 review 1: empty source entries are copied, and the alert says how many.
+    content = _js()
+    assert "out.empty_entries" in content
+    assert "skipped_empty" not in content

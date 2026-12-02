@@ -98,7 +98,7 @@ def env(monkeypatch):
         "Budget Annual Input": [],
     }
     state = types.SimpleNamespace(user="ann@example.com", roles=["Entity Accountant"],
-                                  access_calls=[], denied_entities=set(), queries=[],
+                                  access_calls=[], entity_access_calls=[], denied_entities=set(), queries=[],
                                   locked_reads=[])
 
     def get_all(doctype, filters=None, fields=None, order_by=None, pluck=None, limit_page_length=None,
@@ -166,6 +166,12 @@ def env(monkeypatch):
         if row.get("data_area_id") in state.denied_entities:
             raise Denied(f"Not permitted to write entity {row.get('data_area_id')}")
     api._assert_budget_write_access = access
+
+    def entity_access(entity):
+        state.entity_access_calls.append(entity)
+        if entity in state.denied_entities:
+            raise Denied(f"Not permitted to write entity {entity}")
+    api._assert_entity_access = entity_access
 
     chart = types.ModuleType("konsol.group_chart")
     chart.chart_accounts = lambda: {"4000": {"is_group": 0, "is_posting": 1},
@@ -685,6 +691,31 @@ def test_removing_a_line_needs_the_layers_writer_role(env):
         env.mod.assert_may_remove("E1", "board", [{"main_account": "4000"}])
     env.state.roles = ["Budget Approver"]
     env.mod.assert_may_remove("E1", "board", [{"main_account": "4000"}])
+
+
+# ---- konsol#527: an entry with no lines (Copy Entries From) -------------------
+
+
+def test_an_empty_entry_is_judged_on_its_entity_only(env):
+    sys.modules["frappe"].session.user = env.state.user
+    assert env.mod.entry_denials("E1", "base") == []
+    assert env.state.entity_access_calls == ["E1"]
+    # No line: the account and dimension checks do not run.
+    assert env.state.access_calls == []
+
+
+def test_an_empty_entry_of_a_denied_entity_is_denied(env):
+    sys.modules["frappe"].session.user = env.state.user
+    env.state.denied_entities = {"E2"}
+    assert env.mod.entry_denials("E2", "base") == ["Not permitted to write entity E2"]
+
+
+def test_an_empty_entry_needs_the_layers_writer_role(env):
+    sys.modules["frappe"].session.user = env.state.user
+    (denial,) = env.mod.entry_denials("E1", "board")
+    assert "Budget Approver" in denial
+    env.state.roles = ["Budget Approver"]
+    assert env.mod.entry_denials("E1", "board") == []
 
 
 # ---- Q15-c: one amount basis per (cycle, entity, layer) ------------------------
