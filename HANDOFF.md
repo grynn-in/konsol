@@ -4,6 +4,28 @@ _Written 12 September 2026, refreshed that night, on 13 September, again for the
 
 ## Pick up here
 
+**Update (2 Dec 2026): budget & forecast round, the Excel add-in report templates and IC rounding merged; all three example sites on the same commits.** Decisions are Deepak Pai's, 27 Nov 2026 ("I like all your recommendations from 1-7", then per item as noted).
+- **Excel add-in: per-site manifest and a Server field** (konsol#605; konsol#618, 940447a3; docs konsolidat#400). Both options, Deepak Pai: "cant we do both 2A and 2B".
+  - Each site serves its own manifest from its `host_name`. A site without an https `host_name` refuses the download (409) and says how to set it.
+  - The pane's Server field points a workbook at any site; one install reaches every site whose Close Settings → Excel Add-in Origins lists the install's origin (exact origins, System Manager only).
+  - Pane buttons refresh the active sheet or the whole workbook.
+- **Report templates applied in the workbook, v1** (konsol#548; konsol#626, e1acf5a0). Decisions Q1–Q4 by Deepak Pai, 27 Nov 2026.
+  - Templates are files (`konsol/report_templates/*.json`), validated by a pure model. Parameters come from the site (entities, groups, years, Regular periods, scenarios, hierarchies, accounts), with the reader's permissions.
+  - Period columns are the year's declared Regular periods (konsol#210 part 3). A year with none is refused by name.
+  - New template: actual vs budget by month, with YTD and variance (Actual − Budget, in report sign).
+  - Update in place only on the add-in's own sheets (sheet-scoped name plus document setting); a copied sheet or a sheet without the marker gets a new sheet; an update that would overwrite cells outside the report is refused, naming them; a different server is refused.
+  - The two existing templates produce the same cells as before (golden fixtures). Live test on the local test site passed in round 2; round 1 found that the add-in token sign-in emptied a GET's query arguments (fixed, red 979cc6da, green 4fd5fe22).
+- **Budget reads refuse what they cannot answer** (konsol#568, #423, #524; konsol#622, #623). A budget read is refused when the scenario has no approved Cycle for that entity and year; otherwise an unbudgeted grain reads 0. Variance checks only the approved Cycle, so an entity with no entries shows variance = actual. A wrong-case entity code is refused, naming the right one.
+- **Forecast coverage counts approved Cycles only** (konsol#625; konsolidat#402, fa4b4e38). The latest estimate cuts a forecast round at the round's horizon.
+- **Rate Sheet migration repairs** (konsol#620, 6ce27743): the retired Group Exchange Rate table gets its `rate_set` column through DDL, and every migrate ensures the Actual rate set exists.
+- **IC coverage rounded to the group currency's minor unit** (konsolidat#395, option B, Deepak Pai 27 Nov 2026: "take B"; konsolidat#404, 8b3d4aab). Both sides of the 1B coverage test round to the currency's ISO minor unit through one macro shared by the model and its test, so the result no longer depends on Float64 summation order. A group whose currency has no minor unit is refused by name. Live check on the aquila-bike example: 9 rebuilds, the slice test passed every time, the fully consolidated TB identical and identical across rebuilds; against `expected.json` the only differences are the 2 known #316 journal-close cells.
+- **Mini Group example declares Pro-rate by days** (konsolidat#401, Deepak Pai 27 Nov 2026).
+- **Deployed** (Deepak Pai, 28 Nov and 2 Dec 2026): all three example sites run konsol e1acf5a0 with konsolidat 8b3d4aa on Frappe 16.61.0. Each build `PASS=455 ERROR=0`; consolidated and fully consolidated TB unchanged on each.
+- **Open:**
+  - Excel on the web does not register `K.*` on two example sites: their web server configuration lacks the add-in headers (konsolidat#406, fix in review). Until it lands, install from the first example site and use the Server field.
+  - The configurator should set `host_name` on an https stack, so the add-in link works from the start (in progress).
+  - Building now: konsol#527 (copy entries from a cancelled Cycle) and konsol#607 (period-end and YTD measures). Still decided and not built: konsol#552 step 1. konsolidat#369 waits on a timing decision.
+
 **Update (28 Nov 2026): cost allocation phase 2b merged: driver sources and declared rates** (konsol#269). Q1–Q7 are Deepak Pai's (27 Nov 2026, all option A). The live test on the local test site passed. Nothing is deployed to the example sites.
 - **2b-1, driver sources** (konsol#619, 93382043; konsolidat#403, f3d8bb3e).
   - A driver is an Uploaded Statistic, Fixed Weights or an Account Set.
