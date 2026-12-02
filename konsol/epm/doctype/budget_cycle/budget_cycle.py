@@ -49,6 +49,11 @@ gold_forecast_current_round joins that declaration into every forecast
 reader. The one-approved-round refusal that held the readers safe between
 S3 and S6 (15 Nov 2026) is gone with konsolidat's backstop test; the two
 halves of S6 pair A merged together so no gap summed two rounds.
+
+Copy Entries From (konsol#527, Q22 c, Deepak Pai 27 Nov 2026): an amended
+Cycle starts empty; the explicit action copies a cancelled Cycle's entries
+through budget_intake (konsol/budget_copy.py). Nothing is copied automatically
+on amend.
 """
 import frappe
 from frappe import _
