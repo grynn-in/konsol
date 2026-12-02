@@ -499,6 +499,18 @@ def _array_literal(values):
     return "[" + ",".join("'" + str(v).replace("\\", "\\\\").replace("'", "\\'") + "'" for v in values) + "]"
 
 
+def dimension_column(dimension, declared):
+    """The run's allocation dimension as a warehouse column, backtick-quoted.
+
+    The one identifier any allocation read interpolates. Refused unless it is
+    a declared Dimension name (``_declared_dimensions``) and a plain
+    identifier. The sender-pool preview and the Cost Allocation Result report
+    (konsol#269 option E, stage A) both come through here: one guard."""
+    if dimension not in set(declared or []) or not _IDENTIFIER.match(dimension or ""):
+        frappe.throw(f"{_PREFIX}dimension {dimension!r} is not a declared dimension.")
+    return f"`{dimension}`"
+
+
 def build_sender_pool_query(dimension, declared, scenario, entity, fiscal_year,
                             fiscal_period, accounts, senders):
     """(sql, params) for the pool of each sender member (pure).
@@ -510,18 +522,16 @@ def build_sender_pool_query(dimension, declared, scenario, entity, fiscal_year,
     with no declaration has no rows and its pool is empty.
 
     Every value travels as a ClickHouse query parameter. The one identifier, the
-    dimension column, is refused unless it is a declared dimension name and a
-    plain identifier, then backtick-quoted."""
-    if dimension not in set(declared or []) or not _IDENTIFIER.match(dimension or ""):
-        frappe.throw(f"{_PREFIX}dimension {dimension!r} is not a declared dimension.")
+    dimension column, goes through ``dimension_column``."""
+    column = dimension_column(dimension, declared)
     sql = (
-        f"SELECT `{dimension}` AS member, sum(amount) AS pool "
+        f"SELECT {column} AS member, sum(amount) AS pool "
         "FROM epm_gold.gold_scenario_trial_balance "
         "WHERE scenario_id = {scenario:String} AND data_area_id = {entity:String} "
         "AND fiscal_year = {fiscal_year:UInt16} AND fiscal_period = {fiscal_period:UInt8} "
         "AND main_account IN {accounts:Array(String)} "
-        f"AND `{dimension}` IN {{senders:Array(String)}} "
-        f"GROUP BY `{dimension}` ORDER BY member FORMAT TabSeparated"
+        f"AND {column} IN {{senders:Array(String)}} "
+        f"GROUP BY {column} ORDER BY member FORMAT TabSeparated"
     )
     params = {
         "param_scenario": scenario, "param_entity": entity,

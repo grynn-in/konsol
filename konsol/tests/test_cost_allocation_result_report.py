@@ -202,7 +202,7 @@ class _Site:
     def _lines(self, sql, params):
         rows = [r for r in self.lines if r["run"] == params["run"]]
         if "GROUP BY" not in sql:
-            return [dict(r) for r in rows]
+            return [{**r, "frozen": r["frozen_at"]} for r in rows]   # frozen_at AS frozen
         by_account = "main_account" in sql.split("FROM")[0]
         groups = {}
         for r in rows:
@@ -214,14 +214,14 @@ class _Site:
         for key in sorted(groups):
             g = groups[key]
             row = {"member": key[0], "sent": str(g["sent"]), "received": str(g["received"]),
-                   "frozen_at": g["frozen_at"]}
+                   "frozen": g["frozen_at"]}   # max(frozen_at) AS frozen
             if by_account:
                 row["main_account"] = key[1]
             out.append(row)
         return out
 
     def _absorption(self, sql, params):
-        return [dict(r) for r in self.absorption if r["run"] == params["run"]]
+        return [{**r, "frozen": r["frozen_at"]} for r in self.absorption if r["run"] == params["run"]]
 
     def _booked(self, sql, params):
         col = re.search(r"SELECT `([^`]*)` AS member", sql)
@@ -253,10 +253,11 @@ class _Site:
         if self.fail:
             raise self.fail
         assert "FORMAT" not in sql, "ch_read.rows adds FORMAT JSON itself"
-        if LINES in sql:
-            return self._lines(sql, params)
+        # the absorption table's name starts with the lines table's: test it first
         if ABSORPTION in sql:
             return self._absorption(sql, params)
+        if LINES in sql:
+            return self._lines(sql, params)
         if BOOKED in sql:
             return self._booked(sql, params)
         raise AssertionError("unexpected read: " + sql)
