@@ -153,7 +153,9 @@ def test_measure_cache_key_is_deleted():
     assert _Site().run().deleted == ["epm_measure_aggregations"]
 
 
-def test_patch_is_registered_last():
+def test_patch_is_registered():
+    # Registered exactly once. Its position is free: it depends on no earlier
+    # patch, and pinning it last would fail the moment any later patch lands.
     with open(PATCHES_TXT, encoding="utf-8") as fh:
         lines = [l.strip() for l in fh if l.strip()]
-    assert lines[-1] == "konsol.patches.add_consolidated_balance_measures"
+    assert lines.count("konsol.patches.add_consolidated_balance_measures") == 1
