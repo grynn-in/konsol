@@ -7,7 +7,9 @@ source (budget_copy_model.source_problems), all before any read of the
 source's entries. It then builds the source's table (copy_table), judges it
 with budget_intake.plan as any upload, and inserts one Budget Entry per
 group, stamped Copy. budget_copy imports frappe, so it is loaded against
-stubs; plan is a stub that groups the table it is given.
+stubs; plan is a stub that groups the table it is given and, judging whole
+slices, refuses a Year-to-date slice that does not state periods 1..max (Q21),
+as the real plan does.
 """
 import ast
 import contextlib
@@ -23,6 +25,7 @@ APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY_PATH = os.path.join(APP_DIR, "budget_copy.py")
 
 TARGET, SOURCE = "BC-2027-B", "BC-2027-A"
+YTD = "Year-to-date movement"
 Key = namedtuple("Key", "scenario fiscal_year data_area_id layer fiscal_period")
 
 
@@ -86,7 +89,8 @@ def env(monkeypatch):
         lines=[_line("E-1", 1, "4000", debit=100.0, dim_region="NORTH"), _line("E-1", 2, "5000", credit=40.0),
                _line("E-2", 1, "4000", debit=110.0)],
         dims=["dim_product", "dim_region"],
-        plan_calls=[], refuse=set(), deny=set(), plan_cycle=None, inserted=[])
+        plan_calls=[], refuse=set(), deny=set(), plan_cycle=None, inserted=[], empty_deny=set(),
+        entry_denial_calls=[])
 
     frappe = types.ModuleType("frappe")
 
@@ -172,7 +176,7 @@ def env(monkeypatch):
         state.plan_calls.append({"table": table, "form_basis": form_basis, "form_as_of": form_as_of,
                                  "name_lines": name_lines, "whole_slices": whole_slices})
         log.append(("plan",))
-        header, groups = table[0], {}
+        header, groups, bases = table[0], {}, {}
         for raw in table[1:]:
             row = dict(zip(header, raw))
             key = Key(row["scenario"], int(row["fiscal_year"]), row["data_area_id"], row["layer"],
@@ -180,17 +184,30 @@ def env(monkeypatch):
             groups.setdefault(key, []).append(
                 dict({k: v for k, v in row.items() if k in ("main_account", "description") or k.startswith("dim_")},
                      debit=float(row["debit"]), credit=float(row["credit"]), line=None))
+            bases[key] = row.get("amount_basis") or "Period movement"
+        stated = {}
+        for key in groups:
+            if bases[key] == YTD:
+                stated.setdefault((key.data_area_id, key.layer), set()).add(key.fiscal_period)
         report = []
         for key, rows in groups.items():
             errors = [f"refused {key.data_area_id} P{key.fiscal_period}"] if key in state.refuse else []
             denials = [f"denied {key.data_area_id} P{key.fiscal_period}"] if key in state.deny else []
+            periods = stated.get((key.data_area_id, key.layer))
+            if whole_slices and periods and set(range(1, max(periods) + 1)) - periods:
+                errors.append(f"Year-to-date lines for {key.data_area_id} {key.layer} have a gap")
             report.append({"scenario": key.scenario, "fiscal_year": key.fiscal_year, "entity": key.data_area_id,
                            "layer": key.layer, "fiscal_period": key.fiscal_period, "rows": len(rows),
                            "errors": errors + denials, "denials": denials, "ok": not (errors or denials),
                            "cycle": state.plan_cycle or TARGET, "currency": "EUR",
-                           "amount_basis": "Period movement", "as_of_date": dict(zip(header, table[1])).get("as_of_date", "")})
+                           "amount_basis": bases[key], "as_of_date": dict(zip(header, table[1])).get("as_of_date", "")})
         return {"groups": groups, "report": report, "ok": all(i["ok"] for i in report)}
     intake.plan = plan
+
+    def entry_denials(entity, layer):
+        state.entry_denial_calls.append((entity, layer))
+        return [f"may not write {entity} {layer}"] if (entity, layer) in state.empty_deny else []
+    intake.entry_denials = entry_denials
     intake.assert_ytd_slices_complete = lambda slices: log.append(("ytd at end", sorted(slices)))
 
     for name, mod in {"frappe": frappe, "konsol.budget_intake": intake,
@@ -322,8 +339,10 @@ def test_the_source_is_read_after_the_guards_in_a_stated_order(env):
 def test_plan_is_called_as_a_whole_slice_table_without_file_lines(env):
     env.mod.copy_entries(TARGET, SOURCE)
     (call,) = env.state.plan_calls
+    # Not whole slices: the copy also writes the source's empty entries, which
+    # plan never sees, so Year-to-date is judged on what is saved, at the end.
     assert (call["form_basis"], call["form_as_of"], call["name_lines"], call["whole_slices"]) == \
-        ("", None, False, True)
+        ("", None, False, False)
     header = call["table"][0]
     assert "as_of_date" not in header
     # Only the dimensions a line uses are columns.
@@ -332,7 +351,7 @@ def test_plan_is_called_as_a_whole_slice_table_without_file_lines(env):
 
 def test_the_inserted_entries_carry_the_stamps_and_lines(env):
     out = env.mod.copy_entries(TARGET, SOURCE)
-    assert out == {"entries": 2, "lines": 3, "skipped_empty": 0}
+    assert out == {"entries": 2, "lines": 3, "empty_entries": 0}
     e1, e2 = env.state.inserted
     for e in (e1, e2):
         assert (e.cycle, e.data_area_id, e.layer, e.source, e.copied_from_cycle) == \
@@ -391,15 +410,80 @@ def test_a_group_resolved_to_another_cycle_is_refused(env):
     assert env.state.inserted == []
 
 
-def test_entries_without_lines_are_skipped_and_counted(env):
-    env.state.entries.append(_entry("E-3", "E1", "base", 3))
+# ── C: empty entries are copied (review finding 1) ───────────────────────
+
+
+def _ytd(env):
+    for e in env.state.entries:
+        e["amount_basis"] = YTD
+
+
+def test_an_empty_middle_ytd_period_is_copied_not_refused(env):
+    env.state.entries.insert(1, _entry("E-M", "E1", "base", 2, basis=YTD))
+    env.state.entries[2]["fiscal_period"] = 3
+    _ytd(env)
     out = env.mod.copy_entries(TARGET, SOURCE)
-    assert out == {"entries": 2, "lines": 3, "skipped_empty": 1}
+    assert out == {"entries": 3, "lines": 3, "empty_entries": 1}
+    by_period = {e.fiscal_period: e for e in env.state.inserted}
+    assert sorted(by_period) == [1, 2, 3]
+    empty = by_period[2]
+    assert empty.lines == []
+    assert (empty.cycle, empty.data_area_id, empty.layer, empty.source, empty.copied_from_cycle) == \
+        (TARGET, "E1", "base", "Copy", SOURCE)
+    assert (empty.currency, empty.amount_basis) == ("EUR", YTD)
+    assert not empty.budget_upload
+    inserts = [e for e in env.log if e[0] == "insert"]
+    assert all(judged and at_end for _, _, judged, at_end in inserts), inserts
+    assert env.log[-1] == ("ytd at end", [(TARGET, "E1", "base")])
 
 
-def test_a_source_with_no_lines_is_refused(env):
+def test_an_empty_last_period_is_copied(env):
+    env.state.entries.append(_entry("E-3", "E1", "base", 3))
+    _ytd(env)
+    out = env.mod.copy_entries(TARGET, SOURCE)
+    assert out == {"entries": 3, "lines": 3, "empty_entries": 1}
+    last = next(e for e in env.state.inserted if e.fiscal_period == 3)
+    assert last.lines == [] and last.amount_basis == YTD
+
+
+def test_an_empty_entry_of_another_slice_is_judged_at_the_end(env):
+    env.state.entries.append(_entry("E-9", "E2", "adj", 1))
+    env.mod.copy_entries(TARGET, SOURCE)
+    assert env.log[-1] == ("ytd at end", [(TARGET, "E1", "base"), (TARGET, "E2", "adj")])
+
+
+def test_an_empty_entry_is_judged_for_access(env):
+    env.state.entries.append(_entry("E-9", "E2", "adj", 4))
+    env.state.empty_deny = {("E2", "adj")}
+    with pytest.raises(Denied) as raised:
+        env.mod.copy_entries(TARGET, SOURCE)
+    assert "Entity E2, layer adj, period 4: may not write E2 adj" in str(raised.value)
+    assert env.state.inserted == []
+    assert env.state.entry_denial_calls == [("E2", "adj")]
+
+
+def test_a_denied_empty_entry_wins_over_a_refused_group(env):
+    env.state.refuse = {Key("BUD", 2027, "E1", "base", 1)}
+    env.state.entries.append(_entry("E-9", "E2", "adj", 4))
+    env.state.empty_deny = {("E2", "adj")}
+    with pytest.raises(Denied) as raised:
+        env.mod.copy_entries(TARGET, SOURCE)
+    assert "may not write E2 adj" in str(raised.value) and "refused" not in str(raised.value)
+    assert env.state.inserted == []
+
+
+def test_a_source_of_empty_entries_only_is_copied_without_a_plan(env):
     env.state.lines = []
+    out = env.mod.copy_entries(TARGET, SOURCE)
+    assert out == {"entries": 2, "lines": 0, "empty_entries": 2}
+    assert env.state.plan_calls == []
+    assert [e.lines for e in env.state.inserted] == [[], []]
+    assert env.state.entry_denial_calls == [("E1", "base"), ("E1", "base")]
+
+
+def test_a_source_with_no_entries_is_refused(env):
+    env.state.entries, env.state.lines = [], []
     with pytest.raises(Invalid) as raised:
         env.mod.copy_entries(TARGET, SOURCE)
-    assert "no Budget Entry line" in str(raised.value)
+    assert "holds no Budget Entry" in str(raised.value)
     assert env.state.plan_calls == [] and env.state.inserted == []

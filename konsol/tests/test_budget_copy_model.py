@@ -67,11 +67,11 @@ FIXED = ["scenario", "layer", "data_area_id", "fiscal_year", "fiscal_period",
 
 
 def test_shape():
-    rows, skipped = M.copy_table([entry("A")], [line("A", 1, debit=10.5, description="x")], [])
+    rows, empty = M.copy_table([entry("A")], [line("A", 1, debit=10.5, description="x")], [])
     assert_eq(rows[0], FIXED + ["description", "amount_basis"])
     assert_eq(rows[1], ["BUD", "Base", "E1", "2026", "1", "4000", "10.5", "0.0", "USD",
                                "x", "Period"])
-    assert_eq(skipped, 0)
+    assert_eq(empty, [])
 
 def test_plain_decimals():
     rows, _ = M.copy_table([entry("A")], [line("A", 1, debit=1e-7, credit=12345678.9)], [])
@@ -110,13 +110,31 @@ def test_as_of():
     assert_eq(rows[0][-1], "as_of_date")
     assert_eq([r[-1] for r in rows[1:]], ["2026-06-30"] * 2)
 
-def test_empty_entries_skipped_and_counted():
-    rows, skipped = M.copy_table([entry("A"), entry("B", period=2)], [line("A", 1)], [])
+def test_shape_returns_no_empty_entries():
+    assert_eq(M.copy_table([entry("A")], [line("A", 1)], [])[1], [])
+
+def test_an_empty_middle_period_is_returned_not_dropped():
+    # konsol#527 review: a Year-to-date slice states periods 1..max, and an
+    # entry with no lines states its period. The copy is faithful: the empty
+    # entry is handed back for the writer to copy too.
+    a, b, c = entry("A", period=1), entry("B", period=2), entry("C", period=3)
+    rows, empty = M.copy_table([c, b, a], [line("A", 1), line("C", 1)], [])
+    assert_eq([r[4] for r in rows[1:]], ["1", "3"])
+    assert_eq(empty, [b])
+
+def test_an_empty_last_period_is_returned():
+    a, b = entry("A", period=1), entry("B", period=2)
+    rows, empty = M.copy_table([a, b], [line("A", 1)], [])
     assert_eq(len(rows), 2)
-    assert_eq(skipped, 1)
+    assert_eq(empty, [b])
+
+def test_empty_entries_are_in_key_order():
+    entries = [entry("B", "E2", period=1), entry("A", "E1", period=10), entry("C", "E1", period=2)]
+    assert_eq([e["name"] for e in M.copy_table(entries, [], [])[1]], ["C", "A", "B"])
 
 def test_all_empty():
-    assert_eq(M.copy_table([entry("A")], [], []), ([], 1))
+    a = entry("A")
+    assert_eq(M.copy_table([a], [], []), ([], [a]))
 
 
 def item(entity="E1", layer="Base", period=1, errors=(), denials=()):
