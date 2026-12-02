@@ -52,9 +52,12 @@ frappe.ui.form.on("Budget Cycle", {
                         callback(r) {
                             const out = r.message || {};
                             dialog.hide();
+                            // entries counts every entry copied, the empty
+                            // ones (copied with no lines) included.
                             frappe.show_alert({
-                                message: __("Copied {0} Budget Entries and {1} lines", [
+                                message: __("Copied {0} Budget Entries ({1} with no lines) and {2} lines", [
                                     out.entries || 0,
+                                    out.empty_entries || 0,
                                     out.lines || 0,
                                 ]),
                                 indicator: "green",

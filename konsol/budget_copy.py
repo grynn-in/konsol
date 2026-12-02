@@ -22,6 +22,14 @@ upload is judged, for the current user. Any refused group refuses the whole
 copy: a denial as PermissionError, anything else as ValidationError. Each
 group becomes one Budget Entry, Source "Copy", naming the source Cycle.
 
+The copy is faithful: a source entry with no lines is copied with none
+(konsol#527 review). It has no row in the table, so plan never sees it; it is
+judged for the access rules that need no line (``budget_intake.entry_denials``:
+the layer's writer role and the entity), and plan does not judge whole slices.
+Year-to-date (Q21) is judged once at the end on every slice written
+(``assert_ytd_slices_complete``): the target held nothing, so what is saved is
+the copy, its empty periods included.
+
 Nothing commits here: the request does. Nothing syncs: the target is a draft,
 and its approval syncs its lines.
 """
@@ -87,7 +95,7 @@ _LINE_FIELDS = ["parent", "idx", "main_account", "debit", "credit", "description
 
 
 def _source_table(source, as_of):
-    """The source's entries as a budget table: (rows, skipped_empty). The
+    """The source's entries as a budget table: (rows, empty entries). The
     source is cancelled, so its entries no longer change; a plain read."""
     from konsol.epm.doctype.budget_entry_line.budget_entry_line import budget_dimension_fields
 
@@ -107,18 +115,33 @@ def _line(row):
             **{k: row.get(k) or "" for k in row if k.startswith("dim_")}}
 
 
-def _judge(table, cycle, as_of):
+def _judge(table, empty, cycle, as_of):
     """budget_intake.plan's groups and report for `table`, or a refusal: one
-    refused group refuses the whole copy."""
+    refused group refuses the whole copy. Each empty entry is judged for the
+    access rules that need no line (budget_intake.entry_denials: the layer's
+    writer role and the entity); a denial there refuses the copy too, and as
+    plan's do, denials alone are named and raised as PermissionError.
+
+    plan does not judge whole slices: the empty entries have no row in the
+    table, so a Year-to-date slice would read as a gap where an empty period
+    stands. copy_entries judges Year-to-date at the end, on what it saved."""
     from konsol import budget_intake
 
-    try:
-        result = budget_intake.plan(table, form_basis="", form_as_of=as_of, name_lines=False,
-                                    whole_slices=True)
-    except ValueError as error:
-        frappe.throw(str(error), frappe.ValidationError)
-    if not result["ok"]:
-        message, denied = refusal_message(result)
+    result = {"groups": {}, "report": []}
+    if table:
+        try:
+            result = budget_intake.plan(table, form_basis="", form_as_of=as_of, name_lines=False,
+                                        whole_slices=False)
+        except ValueError as error:
+            frappe.throw(str(error), frappe.ValidationError)
+    empties = []
+    for e in empty:
+        denials = budget_intake.entry_denials(e["data_area_id"], e["layer"])
+        empties.append({"entity": e["data_area_id"], "layer": e["layer"],
+                        "fiscal_period": e["fiscal_period"], "errors": denials, "denials": denials})
+    report = result["report"] + empties
+    if any(i["errors"] for i in report):
+        message, denied = refusal_message(report)
         frappe.throw(message, frappe.PermissionError if denied else frappe.ValidationError)
     elsewhere = sorted({str(i["cycle"]) for i in result["report"] if i["cycle"] != cycle})
     if elsewhere:
@@ -127,10 +150,24 @@ def _judge(table, cycle, as_of):
     return result
 
 
+def _new_entry(cycle, source, entity, layer, period, currency, basis):
+    doc = frappe.get_doc({"doctype": ENTRY, "cycle": cycle, "data_area_id": entity,
+                          "layer": layer, "fiscal_period": int(period)})
+    doc.currency = currency
+    doc.amount_basis = basis
+    doc.source = "Copy"
+    doc.copied_from_cycle = source
+    doc.budget_upload = None
+    doc.set("lines", [])
+    return doc
+
+
 @frappe.whitelist(methods=["POST"])
 def copy_entries(cycle, source):
-    """Copy the Budget Entries of cancelled Cycle `source` into draft Cycle
-    `cycle`. Returns {"entries": n, "lines": m, "skipped_empty": k}."""
+    """Copy every Budget Entry of cancelled Cycle `source` into draft Cycle
+    `cycle`; an entry with no lines is copied with none. Returns
+    {"entries": n, "lines": m, "empty_entries": k}: n counts every entry
+    copied, the k with no lines included."""
     from konsol import budget_intake
     from konsol.budget_bulk_model import FORECAST, as_of_key
     from konsol.epm.doctype.budget_entry.budget_entry import judged_by_writer, ytd_judged_at_end
@@ -139,31 +176,34 @@ def copy_entries(cycle, source):
     # A forecast's rows are for the target's round (Q1: a source of another
     # round is accepted); any other scenario has no round.
     as_of = (as_of_key(target["as_of_date"]) or None) if target["scenario_type"] == FORECAST else None
-    table, skipped = _source_table(source, as_of)
-    if not table:
-        frappe.throw(f"Budget Cycle {source} holds no Budget Entry line to copy.", frappe.ValidationError)
-    result = _judge(table, cycle, as_of)
+    table, empty = _source_table(source, as_of)
+    if not table and not empty:
+        frappe.throw(f"Budget Cycle {source} holds no Budget Entry to copy.", frappe.ValidationError)
+    result = _judge(table, empty, cycle, as_of)
 
     inserted = lines = 0
     slices = set()
-    # plan builds its report in the groups' order, one item per group.
     with judged_by_writer(), ytd_judged_at_end():
+        # plan builds its report in the groups' order, one item per group.
         for rows, item in zip(result["groups"].values(), result["report"]):
-            doc = frappe.get_doc({"doctype": ENTRY, "cycle": cycle, "data_area_id": item["entity"],
-                                  "layer": item["layer"], "fiscal_period": int(item["fiscal_period"])})
-            doc.currency = item["currency"]
-            doc.amount_basis = item["amount_basis"]
-            doc.source = "Copy"
-            doc.copied_from_cycle = source
-            doc.budget_upload = None
-            doc.set("lines", [])
+            doc = _new_entry(cycle, source, item["entity"], item["layer"], item["fiscal_period"],
+                             item["currency"], item["amount_basis"])
             for row in rows:
                 doc.append("lines", _line(row))
             doc.insert()
             inserted += 1
             lines += len(rows)
             slices.add((cycle, item["entity"], item["layer"]))
-    # The plan judged each slice whole; the saved slices are judged once more
-    # at the end, as every batch writer does under ytd_judged_at_end.
+        # An empty entry keeps the source's currency and basis: it has no line
+        # to resolve them from. Its insert still locks the Cycle and judges one
+        # basis per (cycle, entity, layer), as every save does.
+        for e in empty:
+            _new_entry(cycle, source, e["data_area_id"], e["layer"], e["fiscal_period"],
+                       e.get("currency") or "", e.get("amount_basis") or "").insert()
+            inserted += 1
+            slices.add((cycle, e["data_area_id"], e["layer"]))
+    # Year-to-date (Q21) is judged once, at the end, on every slice written:
+    # the target held no entry before, so what is saved is the copy, its empty
+    # periods included.
     budget_intake.assert_ytd_slices_complete(slices)
-    return {"entries": inserted, "lines": lines, "skipped_empty": skipped}
+    return {"entries": inserted, "lines": lines, "empty_entries": len(empty)}

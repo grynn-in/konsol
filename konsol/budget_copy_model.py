@@ -52,21 +52,26 @@ def copy_table(entries, lines, dims, as_of=None):
     dicts {parent (the entry's name), idx, main_account, debit, credit,
     description, <dim_*>}. `dims`: the dimension column names in column order.
 
-    Returns (rows, skipped_empty). rows[0] is the header: the fixed intake
+    Returns (rows, empty). rows[0] is the header: the fixed intake
     columns, description and amount_basis when any line/entry has one, the
     dim_* columns at least one line uses, and as_of_date when `as_of` is
     given (its value on every row). Then one row per line, ordered by (entity,
-    layer, period, idx). Entries with no lines are skipped and counted; rows
-    is [] when nothing is left.
+    layer, period, idx); rows is [] when no entry has a line.
+
+    `empty` are the entries with no lines, in the same (entity, layer,
+    period) order. A table has no row for them, so the writer copies them
+    itself: an empty entry states its period, and a Year-to-date slice states
+    every period from 1 to its last (Q21), so dropping one would leave a gap
+    or lose a period (konsol#527 review).
     """
     by_parent = {}
     for ln in lines:
         by_parent.setdefault(ln["parent"], []).append(ln)
-    kept = [e for e in entries if by_parent.get(e["name"])]
-    skipped = len(entries) - len(kept)
+    ordered = sorted(entries, key=lambda e: (e["data_area_id"], e["layer"], int(e["fiscal_period"]), e["name"]))
+    kept = [e for e in ordered if by_parent.get(e["name"])]
+    empty = [e for e in ordered if not by_parent.get(e["name"])]
     if not kept:
-        return [], skipped
-    kept.sort(key=lambda e: (e["data_area_id"], e["layer"], int(e["fiscal_period"]), e["name"]))
+        return [], empty
     used = [d for d in dims if any(ln.get(d) for e in kept for ln in by_parent[e["name"]])]
     has_description = any(ln.get("description") for e in kept for ln in by_parent[e["name"]])
     has_basis = any(e.get("amount_basis") for e in kept)
@@ -87,7 +92,7 @@ def copy_table(entries, lines, dims, as_of=None):
             if as_of:
                 row.append(as_of)
             rows.append(row)
-    return rows, skipped
+    return rows, empty
 
 
 def refusal_message(report):
