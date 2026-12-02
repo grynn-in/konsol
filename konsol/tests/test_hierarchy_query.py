@@ -2,6 +2,7 @@
 import ast
 import json
 import os
+import re
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -873,7 +874,10 @@ def test_no_addin_parameter_tooltip_claims_a_hardcoded_default_measure():
             # may not name one as a default
             if param["name"] != "measure" and "default" not in desc.lower():
                 continue
-            named = [m for m in declared if m in desc]
+            # "<dataset>: <measure> (default)" names a Dataset's own default
+            # beside the Dataset, which is what the rule asks for (konsol#607).
+            claimed = re.sub(r"\b\w+: \w+ \(default\)", "", desc)
+            named = [m for m in declared if m in claimed]
             assert not named, (
                 f"{fn['id']} tooltip for '{param['name']}' names {named} as the "
                 f"default measure, but each Dataset declares its own "
