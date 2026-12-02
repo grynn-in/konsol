@@ -193,6 +193,9 @@ class _Site:
         self.declared = list(DECLARED if declared is None else declared)
         self.dimension_label = dimension_label
         self.reads = []
+        self.settings = []
+        self.denied = set()
+        self.perm_checks = []
         self.only_for = []
         self.writes = []
 
@@ -250,6 +253,7 @@ class _Site:
     def rows(self, sql, params=None, settings=None, timeout=None):
         params = dict(params or {})
         self.reads.append((sql, params))
+        self.settings.append(dict(settings or {}))
         if self.fail:
             raise self.fail
         assert "FORMAT" not in sql, "ch_read.rows adds FORMAT JSON itself"
@@ -287,7 +291,15 @@ class _Site:
 
         def get_doc(doctype, name):
             assert doctype == "Cost Allocation Run"
-            return site.runs[name]
+            run = site.runs[name]
+
+            def check_permission(ptype="read"):
+                site.perm_checks.append((name, ptype))
+                if name in site.denied:
+                    raise _Denied("no %s permission on %s" % (ptype, name))
+
+            run["check_permission"] = check_permission
+            return run
 
         def exists(doctype, name):
             return name in site.runs if doctype == "Cost Allocation Run" else False
@@ -733,3 +745,37 @@ def test_the_handbook_names_the_report_and_reads_the_result():
         assert number in section, number
     # line 51's "on the run" now names where
     assert "reported per rate sender, on the run" not in page
+
+
+# ── review round 1 (PR #630) ────────────────────────────────────────────────
+
+def test_every_read_asks_clickhouse_for_quoted_decimals():
+    """amount is Decimal(38,16). FORMAT JSON writes a Decimal as a bare number
+    unless output_format_json_quote_decimals is on, and json.loads turns it
+    into a float: a 1/3 split then sums to a few 1e-13 off and the
+    conservation line reports a difference that is not there."""
+    for view, run in (("By Department", RUN1), ("By Account", RUN2), ("Lines", RUN1),
+                      ("Absorption", RUN2)):
+        site = _Site()
+        site.run({"run": run, "view": view})
+        assert site.settings, view
+        for s in site.settings:
+            assert str(s.get("output_format_json_quote_decimals")) == "1", (view, s)
+
+
+def test_a_run_the_user_may_not_read_is_refused():
+    site = _Site()
+    site.denied.add(RUN1)
+    try:
+        site.run({"run": RUN1})
+    except _Denied:
+        pass
+    else:
+        raise AssertionError("a run without read permission was shown")
+    assert site.reads == []
+
+
+def test_the_run_is_read_with_the_users_read_permission():
+    site = _Site()
+    site.run({"run": RUN1})
+    assert (RUN1, "read") in site.perm_checks
