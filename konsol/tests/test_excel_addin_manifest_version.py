@@ -21,8 +21,9 @@ TEMPLATE = os.path.join(APP_DIR, "excel_addin_manifest.template.xml")
 #: KC1): K.EPM's scenario tooltip lists the Dataset words, the S6 ones included.
 #: 2.0.6.0 (konsol#618 review): functions.json unchanged; the server moves into
 #: the workbook and functions.js survives a cached page without server.js, so a
-#: new Version makes Excel take the new files.
-SHIPPED = ("988c0179f42299f5", "2.0.6.0")
+#: new Version makes Excel take the new files. 2.0.7.0 (konsol#607 KB4):
+#: K.EPM's measure tooltip names the three consolidated measures.
+SHIPPED = ("2bbbee8c560352b2", "2.0.7.0")
 
 
 def _version():
