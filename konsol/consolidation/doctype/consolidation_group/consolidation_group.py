@@ -94,6 +94,8 @@ class ConsolidationGroup(NestedSet):
         "partial_period_treatment": "partial_period_treatment",
         # konsolidat#335: the account a bare Ownership Period end posts to; last.
         "exit_gain_loss_account": "exit_gain_loss_account",
+        # konsol#552: how the budget treats an exit inside a budget year; last.
+        "budget_exit_treatment": "budget_exit_treatment",
     }
 
     # PRD-8 / F2: the link closure, computed by a path walk over the links.
