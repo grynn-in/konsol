@@ -223,7 +223,7 @@ def _frozen_at(raw):
 
 def freeze_message(run, frozen_at):
     if run.amounts_after_approval == FREEZE:
-        when = frozen_at or "a time the warehouse did not record"
+        when = ("%s UTC" % frozen_at) if frozen_at else "a time the warehouse did not record"
         return ("Amounts frozen at %s (Freeze at Approval). Booked is today's trial balance: a "
                 "Share of Pool sender whose After is not 0 has moved since the freeze; the "
                 "warehouse drift warning names the run." % when)
@@ -282,16 +282,20 @@ def execute(filters=None):
     if allowed is not None and not allowed:
         return columns(view, "Member"), [], ("No entity is assigned to you, so there is no allocation "
                                              "to show. Ask an EPM Admin to assign your entities.")
-    run = _load_run(filters.get("run"))
-    if allowed is not None and run.entity not in allowed:
+    # Scope first: Frappe's own check_permission refusal names the linked
+    # entity (a User Permission that applies to all doctypes), so it must not
+    # be the one that answers an out-of-scope request (CA-RPT-A 5c).
+    entity = frappe.db.get_value("Cost Allocation Run", filters.get("run"), "entity")
+    if allowed is not None and entity is not None and entity not in allowed:
         frappe.throw("You may not see this run's entity. Choose a run of one of your entities.",
                      frappe.PermissionError)
+    run = _load_run(filters.get("run"))
     cols = columns(view, _member_label(run))
     if int(run.docstatus or 0) == 0:
         return cols, [], ("Run %s is %s: the allocation runs after approval, so there is nothing "
                           "to show yet." % (run.name, run.status or "a draft"))
     if int(run.docstatus) == 2:
-        return cols, [], ("Run %s is cancelled: its lines left the warehouse at the next build. "
+        return cols, [], ("Run %s is cancelled: its lines leave the warehouse at the next build. "
                           "The run stays as the audit trail." % run.name)
     try:
         if view == ABSORPTION:
