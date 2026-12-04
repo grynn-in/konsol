@@ -274,10 +274,16 @@ function makeReq(entity, year, period, account, measure, scenario, dimensions, s
   return req;
 }
 
-// One argument more than the signature is an old formula (before konsol#287
-// there were two dimension slots): dropping its last argument would lose a
-// filter, so it is refused. `args` is the caller's `arguments`; `fn` is the
-// caller, whose .length is its declared parameter count.
+// A value past the last slot is refused: dropping it would lose a filter.
+// This catches only an old formula (before konsol#287 there were two
+// dimension slots) that is longer than the new signature. An old formula
+// with a blank cost centre, such as K.EPM(e, y, p, a, m, s, "", "D1", "S1"),
+// still fits: its arguments shift one slot left and pass this check. The
+// server refuses what they land on, by name: a scenario_id that is no
+// Scenario, a hierarchy with no node, an unknown hierarchy or node
+// (test_excel_addin_shifted_formula.py, konsol#400).
+// `args` is the caller's `arguments`; `fn` is the caller, whose .length is
+// its declared parameter count.
 //
 // This holds only while no function in functions.json sets
 // requiresInvocation, stream, cancelable, requiresAddress or
