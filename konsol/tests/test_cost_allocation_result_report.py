@@ -295,8 +295,12 @@ class _Site:
 
             def check_permission(ptype="read"):
                 site.perm_checks.append((name, ptype))
-                if name in site.denied:
-                    raise _Denied("no %s permission on %s" % (ptype, name))
+                if name in site.denied or (site.allowed is not None
+                                           and site.runs[name].entity not in site.allowed):
+                    # Frappe's own user-permission refusal names the linked entity
+                    raise _Denied("You are not allowed to access this Cost Allocation Run record "
+                                  "because it is linked to Entity '%s' in field Entity"
+                                  % site.runs[name].entity)
 
             run["check_permission"] = check_permission
             return run
@@ -307,6 +311,9 @@ class _Site:
         def get_value(doctype, name, field=None, *a, **k):
             if doctype == "Dimension" and field == "label":
                 return site.dimension_label
+            if doctype == "Cost Allocation Run" and field == "entity":
+                run = site.runs.get(name)
+                return run.entity if run else None
             raise AssertionError("unexpected get_value: %s %s" % (doctype, field))
 
         frappe.only_for = only_for
@@ -779,3 +786,32 @@ def test_the_run_is_read_with_the_users_read_permission():
     site = _Site()
     site.run({"run": RUN1})
     assert (RUN1, "read") in site.perm_checks
+
+
+# ── live test CA-RPT-A (PR #630) ────────────────────────────────────────────
+
+def test_the_scope_refusal_comes_before_frappes_own_permission_message():
+    """5c: with a User Permission on Entity that applies to all doctypes,
+    Frappe's check_permission refuses first and names the run's entity. The
+    report's own scope check must run before the run is loaded."""
+    site = _Site(allowed={"ZZ02"})
+    try:
+        site.run({"run": RUN1})
+    except _Denied as e:
+        assert "ZZ01" not in str(e), str(e)
+    else:
+        raise AssertionError("refused")
+    assert site.perm_checks == []
+    assert site.reads == []
+
+
+def test_a_cancelled_run_says_its_lines_leave_at_the_next_build():
+    site = _Site(runs={RUN1: _run_doc(RUN1, docstatus=2, status="Cancelled")})
+    _, _, message = site.run({"run": RUN1})
+    assert "leave the warehouse at the next build" in message, message
+
+
+def test_the_freeze_time_is_labelled_utc():
+    site = _Site()
+    _, _, message = site.run({"run": RUN2, "view": "Absorption"})
+    assert "UTC" in message, message
