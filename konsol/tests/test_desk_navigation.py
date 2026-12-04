@@ -139,6 +139,7 @@ SIDEBARS = {
         ("DocType", "Cost Allocation Statistic"),
         ("DocType", "Cost Allocation Rule Set"),
         ("DocType", "Cost Allocation Run"),
+        ("Report", "Allocated P&L"),   # konsol#269 option E, stage B
     ]),
     "Structure": ("Structure", [
         ("Workspace", "Structure", "Home"),
