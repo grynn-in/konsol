@@ -227,13 +227,13 @@ def test_a_null_amount_raises_naming_the_row():
         _fp(rate_sheets=[_sheet(rows=rows)])
 
 
-def test_no_inputs_is_still_a_fingerprint_and_the_recipe_is_v3():
+def test_no_inputs_is_still_a_fingerprint_and_the_recipe_is_v4():
     empty = M.input_fingerprint([], [], [], [], [], [])
     assert empty.startswith(M.VERSION + ":")
     assert empty != M.input_fingerprint([_sheet(rows=[])], [], [], [], [], [])
     assert empty != _fp()
     # v3: the Constant sheet replaced the Rate Set (konsol#592); every v2 stamp reads stale
-    assert M.VERSION == "v3"
+    assert M.VERSION == "v4"
 
 
 def test_the_model_is_pure_and_sums_not_xors():
@@ -284,3 +284,35 @@ def test_a_link_of_an_entity_outside_the_cycle_changes_it_too():
 def test_a_link_whose_owner_is_a_cycle_entity_counts():
     links = _inputs()["ownership_links"] + [_link(entity="ZZXX", owner_entity="ZZNL", owner_group="")]
     assert _fp(ownership_links=links) != _fp()
+
+
+# ---- the group root's budget policy (konsol#552 K6, 5 Dec 2026, Q6 a) -----------------
+
+def _root(**over):
+    return {"consolidation_group": "ZZGRP", "budget_exit_treatment": "Follow ownership",
+            "partial_period_treatment": "Pro-rate by days", "exit_gain_loss_account": "8100", **over}
+
+
+@pytest.mark.parametrize("field,new", [("budget_exit_treatment", "As approved"),
+                                       ("partial_period_treatment", "Whole period"),
+                                       ("exit_gain_loss_account", "8200")])
+def test_each_policy_field_of_the_group_root_changes_it(field, new):
+    base = _fp(group_policy=[_root()])
+    assert base != _fp(group_policy=[_root(**{field: new})])
+    assert base != _fp(group_policy=[_root(**{field: ""})]), "an emptied field is a change too"
+
+
+def test_an_unrelated_group_field_does_not_change_it():
+    base = _fp(group_policy=[_root()])
+    assert base == _fp(group_policy=[_root(entity_name="Renamed", reporting_currency="GBP",
+                                          goodwill_method="Full")])
+
+
+def test_the_policy_is_in_the_fingerprint_at_all():
+    assert _fp(group_policy=[_root()]) != _fp(group_policy=[])
+
+
+def test_a_second_root_and_the_row_order():
+    a, b = _root(), _root(consolidation_group="ZZOTHER")
+    assert _fp(group_policy=[a, b]) == _fp(group_policy=[b, a])
+    assert _fp(group_policy=[a, b]) != _fp(group_policy=[a])

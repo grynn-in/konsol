@@ -23,6 +23,12 @@ rejected as a model nothing calls).
   changed input, including the exit of a holding that has no budget rows. Recipe v2: a Cycle approved before it holds a v1
   stamp and reads as stale until re-approved; there is no re-stamp.
 
+- the budget policy of the group roots (konsol#552 K6, Q6 a, 5 Dec 2026):
+  ``budget_exit_treatment``, ``partial_period_treatment`` and
+  ``exit_gain_loss_account``. A Cycle names no group, so every group node
+  without an entity is read, as every ownership link is: conservative, one
+  rule. Recipe v4: a v3 (or v2) stamp reads as stale until re-approved.
+
 Budget Cycle.before_submit reads the inputs with ``for_update`` (the sheet
 and its rows FOR UPDATE: under REPEATABLE READ a plain read could miss a
 cancel committed since the transaction's first read), refuses the approval
@@ -74,6 +80,22 @@ def _ownership_links():
     return sorted(_rows("Ownership Period", {"docstatus": 1}, OWNERSHIP_FIELDS), key=lambda r: r["name"])
 
 
+GROUP_POLICY_FIELDS = M.POLICY_FIELDS
+
+
+def _group_policy():
+    """The group roots' policy: every Consolidation Group node that is a group
+    and names no entity (the node that carries the policy), by name.
+    ``budget_exit_treatment`` is added to the DocType by another task (konsol#552
+    K6): a tolerant read, so a site whose column is not there yet reads it as
+    '' rather than failing. A missing column is blank, never a skipped root."""
+    present = [f for f in GROUP_POLICY_FIELDS if frappe.db.has_column("Consolidation Group", f)]
+    rows = _rows("Consolidation Group", {"is_group": 1}, ("name", "consolidation_group", "data_area_id") + tuple(present))
+    roots = sorted((r for r in rows if not r.get("data_area_id")), key=lambda r: r["name"])
+    return [{"consolidation_group": r.get("consolidation_group") or "",
+             **{f: (r.get(f) or "") if f in present else "" for f in GROUP_POLICY_FIELDS}} for r in roots]
+
+
 def constant_sheets(fiscal_year, for_update=False):
     """The approved Constant Rate Sheets of ``fiscal_year``, by name, each
     with its rows in row order: ``[{"name", "supersedes", "rows"}]``. The
@@ -115,6 +137,7 @@ def read_inputs(cycle, for_update=False):
         "weights": weights,
         "historical_rates": historical,
         "ownership_links": _ownership_links(),
+        "group_policy": _group_policy(),
         "dimensions": dims,
     }
 
@@ -128,7 +151,8 @@ def compute(cycle):
 def check_input_fingerprint(cycle):
     """Recompute Budget Cycle ``cycle``'s input fingerprint and compare it with
     the one stamped at Approve. A read: ``{"cycle", "docstatus", "stored",
-    "current", "matches", "message"}``; ``matches`` is None while the Cycle is
+    "current", "matches", "reason", "message"}``; ``reason`` is "recipe" (an older
+    stamp) or "inputs" on a mismatch; ``matches`` is None while the Cycle is
     not approved (nothing was stamped). Reports, never decides (BUD-11-3): what
     follows a mismatch is the approver's call, on the Cycle."""
     doc = frappe.get_doc("Budget Cycle", cycle)
@@ -136,16 +160,26 @@ def check_input_fingerprint(cycle):
         frappe.throw(_("Not permitted to read Budget Cycle {0}.").format(cycle), frappe.PermissionError)
     current = compute(doc)
     stored = doc.get("input_fingerprint") or None
+    reason = None
     if int(doc.docstatus or 0) != 1 or not stored:
         matches = None
         message = _("Budget Cycle {0} is not approved: no input fingerprint is stamped yet.").format(cycle)
     elif stored == current:
         matches = True
         message = _("Budget Cycle {0}: the inputs are as approved.").format(cycle)
+    elif stored.split(":", 1)[0] != M.VERSION:
+        matches = False
+        reason = "recipe"
+        message = _("Budget Cycle {0}: stamped by fingerprint recipe {1}, now {2}. The recipe now also reads "
+                    "the group root's budget exit treatment, partial period treatment and exit gain/loss "
+                    "account, so the stamp cannot be compared: the Cycle reads as stale until it is "
+                    "re-approved.").format(cycle, stored.split(":", 1)[0], M.VERSION)
     else:
         matches = False
+        reason = "inputs"
         message = _("Budget Cycle {0}: an input has changed since Approve (an annual figure, an entry line, "
-                    "a spread weight, the FY{1} Constant rate sheet or one of its rates, or an ownership link). "
-                    "Stamped {2}, now {3}.").format(cycle, doc.fiscal_year, stored, current)
+                    "a spread weight, the FY{1} Constant rate sheet or one of its rates, an ownership link, "
+                    "or the group root's budget exit treatment, partial period treatment or exit gain/loss "
+                    "account). Stamped {2}, now {3}.").format(cycle, doc.fiscal_year, stored, current)
     return {"cycle": cycle, "docstatus": int(doc.docstatus or 0), "stored": stored, "current": current,
-            "matches": matches, "message": message}
+            "matches": matches, "reason": reason, "message": message}
