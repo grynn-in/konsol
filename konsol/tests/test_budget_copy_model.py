@@ -36,6 +36,12 @@ def test_itself():
     assert_eq(M.source_problems(cycle("BC-2", 2), cycle("BC-2", 2)),
                      ["A Budget Cycle cannot be copied into itself."])
 
+def test_itself_as_draft():
+    # The real case: the target is always a draft, so the self check must come
+    # before the "only a cancelled Cycle" check (live test 5 Dec 2026).
+    assert_eq(M.source_problems(cycle("BC-1", 0), cycle("BC-1", 0)),
+                     ["A Budget Cycle cannot be copied into itself."])
+
 def test_scenario():
     assert_eq(M.source_problems(TARGET, cycle(scenario="FC")),
                      ["Budget Cycle BC-2 is of scenario FC, this Cycle is of scenario BUD."])
@@ -160,6 +166,14 @@ def test_denial_wins_and_stands_alone():
     message, denied = M.refusal_message(report)
     assert denied
     assert_eq(message, "Entity E1, layer Base, period 1: no access")
+
+def test_repeated_message_listed_once():
+    # Live test 5 Dec 2026: a denial for an entry with 2 lines was listed twice.
+    report = {"report": [item(denials=["no access", "no access"]),
+                         item(denials=["no access"]),
+                         item("E2", denials=["no access"])]}
+    assert_eq(M.refusal_message(report)[0],
+              "Entity E1, layer Base, period 1: no access\nEntity E2, layer Base, period 1: no access")
 
 def test_no_denial_flag():
     assert not M.refusal_message({"report": [item(errors=["bad"])]})[1]
