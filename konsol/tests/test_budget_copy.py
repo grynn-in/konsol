@@ -313,8 +313,8 @@ def test_each_source_problem_is_refused(env, change, needle):
 def test_copying_into_itself_is_refused(env):
     with pytest.raises(Invalid) as raised:
         env.mod.copy_entries(TARGET, TARGET)
-    # A draft target is not a cancelled source: refused on its state first.
-    assert "only a cancelled Cycle can be copied from" in str(raised.value)
+    # Named as a self-copy, not by its draft state (live test, 5 Dec 2026).
+    assert "cannot be copied into itself" in str(raised.value)
     assert _source_reads(env.log) == []
 
 
