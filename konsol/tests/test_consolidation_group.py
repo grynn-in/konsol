@@ -583,3 +583,29 @@ def test_exit_gain_loss_account_is_declared_optional_and_the_last_warehouse_colu
     assert f["description"] == (
         "Posts the gain or loss when an Ownership Period ends without a Business "
         "Disposal (konsolidat#335). May be the same account as the disposal gain/loss account.")
+
+
+def test_budget_exit_treatment_is_declared_after_partial_period_without_default():
+    """konsol#552 K2: a Select on the root, no default, not reqd (the build
+    refuses blank when an exit falls in an approved budget year)."""
+    names = [f["fieldname"] for f in _meta()["fields"]]
+    assert names.index("budget_exit_treatment") == names.index("partial_period_treatment") + 1
+    f = _fields()["budget_exit_treatment"]
+    assert f["fieldtype"] == "Select"
+    assert f["label"] == P.LABELS["budget_exit_treatment"] == "Budget Exit Treatment"
+    assert f["options"] == "\nFollow ownership\nAs approved, scope line"
+    assert f["depends_on"] == ROOT_ONLY
+    assert "default" not in f and not f.get("reqd")
+    assert f["description"] == (
+        "How the budget treats an entity that leaves the group inside a budget year "
+        "(konsol#552). Follow ownership: the budget derecognises the entity at its exit, "
+        "like actuals. Required by the build when an exit falls in a year with an approved "
+        "Budget Cycle. 'As approved, scope line' is not built yet.")
+
+
+def test_save_refuses_as_approved_scope_line_by_its_sentence():
+    with _facts(deals=()):
+        _root(budget_exit_treatment="Follow ownership")._validate_policy()
+        _root(budget_exit_treatment="")._validate_policy()
+        _refused(_root(budget_exit_treatment="As approved, scope line"),
+                 'Budget Exit Treatment "As approved, scope line" is not built yet')
