@@ -98,6 +98,23 @@ PNL = [
     _row("Ops", "ZZ6000", "0", "9999", ["ZZ-CAR-X"], entity="ZZ02"),
 ]
 
+#: Scope amended 5 Dec 2026 (review of #410/#653): once a run exists in any
+#: period of the year, the model covers every TB period of that (scenario,
+#: entity, year, dimension); a period with no run has allocated 0, runs [],
+#: after = booked. FY2025: P1 and P3 allocate, P2 does not.
+Y = 2025
+YEAR = [
+    _row("IT", "ZZ6000", "1000", "-1000", ["ZZ-CAR-Y1"], period=1, year=Y),
+    _row("Sales", "ZZ6000", "0", "1000", ["ZZ-CAR-Y1"], period=1, year=Y),
+    _row("Sales", "ZZ4000", "-3000", "0", [], period=1, year=Y),
+    _row("IT", "ZZ6000", "800", "0", [], period=2, year=Y),
+    _row("Sales", "ZZ4000", "-2500", "0", [], period=2, year=Y),
+    _row("IT", "ZZ6000", "1200", "-1200", ["ZZ-CAR-Y3"], period=3, year=Y),
+    _row("Sales", "ZZ6000", "0", "1200", ["ZZ-CAR-Y3"], period=3, year=Y),
+    _row("Sales", "ZZ4000", "-3500", "0", [], period=3, year=Y),
+]
+PNL = PNL + YEAR
+
 ACCOUNTS = {"ZZ6000": "Profit and Loss", "ZZ6100": "Profit and Loss", "ZZ4000": "Profit and Loss",
             "ZZ1500": "Balance Sheet"}
 
@@ -152,9 +169,15 @@ class _Site:
         return out
 
     def _dimensions(self, rows):
-        found = sorted({r["allocation_dimension"] for r in rows})
-        return [{"allocation_dimension": d, "n": sum(1 for r in rows if r["allocation_dimension"] == d)}
-                for d in found]
+        """One row per dimension and period of the slice: its rows, and how
+        many of them a run touched (0 = no approved run allocates that period)."""
+        found = sorted({(r["allocation_dimension"], r["fiscal_period"]) for r in rows})
+        return [{"allocation_dimension": d, "fiscal_period": p,
+                 "n": sum(1 for r in rows if (r["allocation_dimension"], r["fiscal_period"]) == (d, p)),
+                 "allocated_rows": sum(1 for r in rows
+                                       if (r["allocation_dimension"], r["fiscal_period"]) == (d, p)
+                                       and r["runs"])}
+                for d, p in found]
 
     def _grouped(self, rows):
         groups = {}
@@ -373,7 +396,8 @@ def test_the_slice_is_bound_never_interpolated():
         for value in ("ZZ Actual", "ZZ01", "2026", "dim_zz", "`"):
             assert value not in sql, value
     dims, rows = site.reads
-    assert "GROUP BY allocation_dimension" in dims[0]
+    assert "GROUP BY allocation_dimension, fiscal_period" in dims[0]
+    assert "countIf(notEmpty(runs)) AS allocated_rows" in dims[0]
     assert "allocation_dimension = {dimension:String}" in rows[0] and rows[1]["dimension"] == DIM
     assert "GROUP BY member, main_account" in rows[0]
     # aliases differ from the columns they sum (CYCLIC_ALIASES)
@@ -477,11 +501,55 @@ def test_missing_filters_are_a_message_and_no_read():
         assert message and "Choose" in message, drop
 
 
-def test_a_slice_with_no_allocation_is_a_message():
+def test_a_year_with_no_run_at_all_is_a_message():
+    """FY2024 has no run in any period, so the model holds no row for it
+    (scope amended 5 Dec 2026): a message, not an empty table."""
     site = _Site()
-    _, data, message = site.run({**SLICE, "fiscal_period": 9})
-    assert data == [] and len(site.reads) == 1
-    assert "no approved" in message.lower() and "warehouse build" in message.lower()
+    for filters in ({**SLICE, "fiscal_year": 2024}, {**SLICE, "fiscal_year": 2024, "year_to_date": 1}):
+        site.reads.clear()
+        _, data, message = site.run(filters)
+        assert data == [] and len(site.reads) == 1, filters
+        assert "no approved" in message.lower() and "warehouse build" in message.lower(), filters
+
+
+# ── periods no run allocates (scope amended 5 Dec 2026) ─────────────────────
+
+def test_year_to_date_keeps_the_booked_of_a_period_no_run_allocates_and_names_it():
+    """FY2025 P1 and P3 allocate, P2 does not. Year to Date at P3 sums all
+    three periods' Booked (P2's 800 and -2,500 included) and the message says
+    P2 has no approved run and its booked is shown as is."""
+    site = _Site()
+    _, data, message = site.run({**SLICE, "fiscal_year": Y, "fiscal_period": 3, "year_to_date": 1})
+    it = _at(data, "IT", 0)
+    assert (it["booked"], it["allocated"], it["after"]) == (3000.0, -2200.0, 800.0)
+    assert _at(data, "ZZ4000", 1, under="Sales")["booked"] == -9000.0
+    assert _at(data, "Total", 0)["allocated"] == 0.0
+    assert _at(data, "Sales", 0)["runs"] == "ZZ-CAR-Y1, ZZ-CAR-Y3"
+    assert "P2: no approved run, booked shown as is" in message
+    assert "P1" not in message.split("P2:")[1].split(".")[0]   # only P2 is named
+    assert "conserved" in message.lower()   # P1 and P3 did allocate
+
+
+def test_a_single_period_no_run_allocates_shows_booked_as_after_and_says_so():
+    site = _Site()
+    _, data, message = site.run({**SLICE, "fiscal_year": Y, "fiscal_period": 2})
+    it = _at(data, "IT", 0)
+    assert (it["booked"], it["allocated"], it["after"]) == (800.0, 0.0, 800.0)
+    sales = _at(data, "ZZ4000", 1, under="Sales")
+    assert (sales["booked"], sales["allocated"], sales["after"]) == (-2500.0, 0.0, -2500.0)
+    assert all(r["runs"] == "" for r in data)
+    assert "no approved run allocates FY2025 P2" in message
+    assert "booked shown as is" in message.lower() or "shown as is" in message.lower()
+    # never imply the rows were allocated
+    assert "conserved" not in message.lower()
+    assert "runs' lines" not in message.lower()
+    assert "Run:" not in message and "Runs:" not in message
+
+
+def test_a_single_period_a_run_allocates_does_not_mention_missing_runs():
+    _, _, message = _Site().run({**SLICE, "fiscal_year": Y, "fiscal_period": 3})
+    assert "no approved run" not in message.lower()
+    assert "ZZ-CAR-Y3" in message
 
 
 def test_not_built_is_a_message_not_an_empty_table():
