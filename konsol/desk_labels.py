@@ -68,6 +68,7 @@ LABELS = {
     "Cost Allocation Statistic": "Statistics",
     "Cost Allocation Rule Set": "Rule Sets",
     "Cost Allocation Run": "Runs",
+    "Allocated P&L": "Allocated P&L",   # konsol#269 option E, stage B
     # --- Structure: group ------------------------------------------------
     "Entity": "Entities",
     "Consolidation Group": "Consolidation Groups",

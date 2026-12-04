@@ -125,6 +125,14 @@ The total is conserved to the cent. Allocation never creates or loses cost.
 - With **Declared Allocation Account** 6999: IT and HR are relieved on 6000, and Sales and Ops receive the cost on 6999.
 - With **Freeze at Approval**: if IT's cost later becomes 1,200, a Follow Latest Data run moves to Sales 975 and Ops 585. A frozen run stays at 875 and 525, and the drift warning names the run.
 
+## Reading the result
+
+The **Allocated P&L** report (under **Planning → Allocation**) shows each department's profit and loss after every approved run of a period: choose the entity, scenario, year and period. It is a tree. Each department is a row with its sums; under it, one row per account with Booked (the trial balance), Allocated (the sum of the runs' lines, live and frozen) and After = Booked + Allocated, and the runs that touched the account; then a **Profit after allocation** row, which is minus the sum of After over the department's profit-and-loss accounts, so profit reads as a positive number. Amounts are debit-positive, like the trial balance. A Total row closes the report; its Allocated is 0 when the allocation conserved the cost, and the message says so.
+
+For the worked example: IT Booked 1,000, Allocated −1,000, After 0; HR Booked 400, Allocated −400, After 0; Sales Allocated 875 and Ops 525 on account 6000. If Sales also booked revenue of 5,000 on an account no run touches, that account passes through unchanged and Sales' Profit after allocation is 4,125: 5,000 of revenue less the 875 of cost it now carries.
+
+**Year to Date** sums periods 1 to the chosen period. A department with no value on the allocation dimension shows as **Unassigned**. If the period allocates on more than one dimension, the report asks you to choose one in **Dimension**; **Member** narrows the tree to one department. A period no approved run has been built for says so instead of showing zeros, and so does an account declared Balance Sheet that a run touched: it is shown, but left out of the profit line.
+
 ## A reciprocal example
 
 Same entity. IT and HR serve each other, and both serve Sales and Ops. Rule set: Reciprocal. IT sends its cost by **IT Tickets**. HR sends its cost by **Headcount**.

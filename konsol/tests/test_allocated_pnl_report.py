@@ -575,8 +575,9 @@ def test_opens_with_a_literal_only_for_and_writes_nothing():
     for write in (".insert(", ".save(", ".submit(", ".cancel(", "db.set_value", "db.commit",
                   "frappe.enqueue", "delete_doc", "db.sql", "clickhouse.execute"):
         assert write not in source, write
-    # no identifier is interpolated: the dimension is a column value here
-    assert "`" not in source
+    # no identifier is interpolated: the dimension is a column value here, so
+    # no backtick-quoted column is built anywhere (docstrings aside)
+    assert "`" not in re.sub(r'"""[\s\S]*?"""', "", source)
     site = _Site()
     site.run(SLICE)
     assert site.only_for and set(site.only_for[0]) == ROLES | {"System Manager"}
