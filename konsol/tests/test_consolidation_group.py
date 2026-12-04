@@ -35,8 +35,9 @@ NEW_COLUMNS = (
 ) + tuple(f for f in P.ACCOUNT_FIELDS if f != "exit_gain_loss_account") + (
     # konsolidat#171: added after the accounts, where _ADDED_COLUMNS puts it on
     # an existing table, so a fresh table and an upgraded one have the same
-    # column order. konsolidat#335 then appends exit_gain_loss_account last.
-    "partial_period_treatment", "exit_gain_loss_account",
+    # column order. konsolidat#335 then appends exit_gain_loss_account, and
+    # konsol#552 budget_exit_treatment last.
+    "partial_period_treatment", "exit_gain_loss_account", "budget_exit_treatment",
 )
 
 SELECT_OPTIONS = {
@@ -562,18 +563,18 @@ def test_partial_period_treatment_has_no_default_and_says_what_each_value_does()
         assert text in desc, text
 
 
-def test_partial_period_treatment_is_the_last_warehouse_column():
-    assert NEW_COLUMNS[-2] == "partial_period_treatment"
-    assert _ddl_columns("epm_gold.consolidation_groups")[-2] == "partial_period_treatment"
+def test_partial_period_treatment_is_the_third_to_last_warehouse_column():
+    assert NEW_COLUMNS[-3] == "partial_period_treatment"
+    assert _ddl_columns("epm_gold.consolidation_groups")[-3] == "partial_period_treatment"
     assert _source().count('"partial_period_treatment": "partial_period_treatment"') == 1
 
 
-def test_exit_gain_loss_account_is_declared_optional_and_the_last_warehouse_column():
+def test_exit_gain_loss_account_is_declared_optional_and_the_second_to_last_warehouse_column():
     """konsolidat#335: the account an Ownership Period's bare end posts to. Not
     reqd here (konsol#K2 adds the conditional requirement); may equal the
     disposal account."""
-    assert NEW_COLUMNS[-1] == "exit_gain_loss_account"
-    assert _ddl_columns("epm_gold.consolidation_groups")[-1] == "exit_gain_loss_account"
+    assert NEW_COLUMNS[-2] == "exit_gain_loss_account"
+    assert _ddl_columns("epm_gold.consolidation_groups")[-2] == "exit_gain_loss_account"
     assert _source().count('"exit_gain_loss_account": "exit_gain_loss_account"') == 1
     assert P.ACCOUNT_FIELDS[-1] == "exit_gain_loss_account"
     assert P.LABELS["exit_gain_loss_account"] == "Exit Gain/Loss Account"
@@ -609,3 +610,10 @@ def test_save_refuses_as_approved_scope_line_by_its_sentence():
         _root(budget_exit_treatment="")._validate_policy()
         _refused(_root(budget_exit_treatment="As approved, scope line"),
                  'Budget Exit Treatment "As approved, scope line" is not built yet')
+
+
+def test_budget_exit_treatment_is_the_last_warehouse_column():
+    """konsol#552 K3: last in the column map, the DDL and _ADDED_COLUMNS."""
+    assert NEW_COLUMNS[-1] == "budget_exit_treatment"
+    assert _ddl_columns("epm_gold.consolidation_groups")[-1] == "budget_exit_treatment"
+    assert _source().count('"budget_exit_treatment": "budget_exit_treatment"') == 1
