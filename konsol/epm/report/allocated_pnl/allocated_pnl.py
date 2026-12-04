@@ -24,8 +24,14 @@ This report lays one slice out as a tree:
   conserved the cost; the message shows it rather than assuming it.
 
 A blank member shows as "Unassigned" (konsol#111), sorted last. Year to
-Date sums periods 1..P. The dimension is a column value in this model, so
-no identifier is interpolated: every value is a bound ClickHouse parameter.
+Date sums periods 1..P. Once a run exists in any period of the year, the
+model covers every trial-balance period of that (scenario, entity, year,
+dimension) (scope amended 5 Dec 2026): a period no approved run allocates
+has allocated 0, runs [] and after = booked, so a year-to-date sum keeps its
+booked P&L. The message names such periods in range, and when none in range
+was allocated it says so instead of "conserved". The dimension is a column
+value in this model, so no identifier is interpolated: every value is a
+bound ClickHouse parameter.
 
 Never a silent zero: an unbuilt model, a slice no approved run has been
 built for, more than one dimension with none chosen, a dimension the slice
@@ -89,9 +95,13 @@ def _slice_params(filters):
 
 
 def dimensions_query(filters):
-    """The dimensions the slice allocates on, with their row counts."""
-    sql = ("SELECT allocation_dimension, count() AS n FROM %s WHERE %s "
-           "GROUP BY allocation_dimension ORDER BY allocation_dimension"
+    """The dimensions the slice holds, per period: its rows, and how many of
+    them a run touched. A period with ``allocated_rows`` 0 has no approved
+    run (scope amended 5 Dec 2026: the model covers every TB period of a year
+    once any period of it has a run)."""
+    sql = ("SELECT allocation_dimension, fiscal_period, count() AS n, "
+           "countIf(notEmpty(runs)) AS allocated_rows FROM %s WHERE %s "
+           "GROUP BY allocation_dimension, fiscal_period ORDER BY allocation_dimension, fiscal_period"
            % (_TABLE, _slice_where(filters.year_to_date)))
     return sql, _slice_params(filters)
 
@@ -250,8 +260,20 @@ def execute(filters=None):
         return columns("Member"), [], NOT_BUILT
 
 
+def _periods_without_run(per_period, dimension):
+    """The periods in range on ``dimension`` that no approved run allocates:
+    their rows carry booked only (allocated 0, runs [])."""
+    allocated = {}
+    for r in per_period:
+        if r["allocation_dimension"] == dimension:
+            p = int(r["fiscal_period"])
+            allocated[p] = allocated.get(p, 0) + int(r.get("allocated_rows") or 0)
+    return sorted(p for p, n in allocated.items() if n == 0)
+
+
 def _report(filters):
-    found = [r["allocation_dimension"] for r in _read(*dimensions_query(filters))]
+    per_period = _read(*dimensions_query(filters))
+    found = sorted({r["allocation_dimension"] for r in per_period})
     if not found:
         return columns("Member"), [], (
             "No approved Cost Allocation Run has been built for %s. An approved run's lines appear "
@@ -277,13 +299,26 @@ def _report(filters):
     balance_sheet = _balance_sheet_accounts({r["main_account"] for r in raw})
     rows, total, total_profit, runs = tree_rows(raw, balance_sheet)
     currencies = sorted({c for r in raw for c in (r.get("currencies") or [])})
+    without_run = _periods_without_run(per_period, dimension)
     return cols, rows, " ".join(_messages(filters, labels[dimension], total, total_profit, runs,
-                                          currencies, balance_sheet, raw))
+                                          currencies, balance_sheet, raw, without_run))
 
 
-def _messages(filters, dimension_label, total, total_profit, runs, currencies, balance_sheet, raw):
+def _periods_text(periods):
+    return ", ".join("P%s" % p for p in periods)
+
+
+def _messages(filters, dimension_label, total, total_profit, runs, currencies, balance_sheet, raw,
+              without_run):
     parts = []
-    if total["allocated"] == 0:
+    year, period = int(filters.fiscal_year), int(filters.fiscal_period)
+    in_range = list(range(1, period + 1)) if filters.year_to_date else [period]
+    if without_run and set(without_run) >= set(in_range):
+        # nothing in range was allocated: say so first, never "conserved"
+        parts.append("No approved run allocates FY%s %s: Booked is shown as is (Allocated 0, After = "
+                     "Booked). An approved run's lines appear after the next warehouse build."
+                     % (year, _periods_text(in_range)))
+    elif total["allocated"] == 0:
         parts.append("Total Allocated 0.00: the allocation conserved the cost (Total After %s = Total "
                      "Booked %s)." % (_money(total["after"]), _money(total["booked"])))
     else:
@@ -298,9 +333,12 @@ def _messages(filters, dimension_label, total, total_profit, runs, currencies, b
                  "profit-and-loss accounts, so profit reads positive: %s after allocation, %s before."
                  % (currency, PROFIT, _money(total_profit["after"]), _money(total_profit["booked"])))
     if filters.year_to_date:
-        parts.append("Year to Date: periods 1 to %s summed." % int(filters.fiscal_period))
-    parts.append("%s: %s." % ("Run" if len(runs) == 1 else "Runs", _runs_text(runs))
-                 if runs else "No run touches these rows.")
+        parts.append("Year to Date: periods 1 to %s summed." % period)
+    if without_run and not set(without_run) >= set(in_range):
+        parts.append("%s: no approved run, booked shown as is (Allocated 0)."
+                     % _periods_text(without_run))
+    if runs:
+        parts.append("%s: %s." % ("Run" if len(runs) == 1 else "Runs", _runs_text(runs)))
     if balance_sheet:
         parts.append("%s declared Balance Sheet on its Main Account, shown but left out of %s: %s."
                      % ("Account" if len(balance_sheet) == 1 else "Accounts", PROFIT,

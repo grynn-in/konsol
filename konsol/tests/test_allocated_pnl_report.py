@@ -538,8 +538,8 @@ def test_a_single_period_no_run_allocates_shows_booked_as_after_and_says_so():
     sales = _at(data, "ZZ4000", 1, under="Sales")
     assert (sales["booked"], sales["allocated"], sales["after"]) == (-2500.0, 0.0, -2500.0)
     assert all(r["runs"] == "" for r in data)
-    assert "no approved run allocates FY2025 P2" in message
-    assert "booked shown as is" in message.lower() or "shown as is" in message.lower()
+    assert "no approved run allocates fy2025 p2" in message.lower()
+    assert "shown as is" in message.lower()
     # never imply the rows were allocated
     assert "conserved" not in message.lower()
     assert "runs' lines" not in message.lower()
