@@ -108,9 +108,35 @@ def test_lines_and_summary():
     for name in ("row_count", "total_debit", "total_credit", "source", "budget_upload"):
         assert f[name].get("read_only") == 1, f"{name} is set by the system"
     assert f["source"]["fieldtype"] == "Select"
-    assert f["source"]["options"].split("\n") == ["", "Upload", "Excel", "Desk"]
+    assert f["source"]["options"].split("\n") == ["", "Upload", "Excel", "Desk", "Copy"]
     assert f["budget_upload"]["fieldtype"] == "Link"
     assert f["budget_upload"]["options"] == "Budget Upload"
+
+
+def test_source_options_end_with_copy():
+    """konsol#527 T1: a Copy Entries From write names itself in Source."""
+    options = _fields()["source"]["options"].split("\n")
+    assert options[-1] == "Copy"
+    assert options[1:] == ["Upload", "Excel", "Desk", "Copy"]
+
+
+def test_copied_from_cycle_field():
+    f = _fields()["copied_from_cycle"]
+    assert f["label"] == "Copied From Cycle"
+    assert f["fieldtype"] == "Link"
+    assert f["options"] == "Budget Cycle"
+    assert f.get("read_only") == 1, "set by the copy, never typed"
+    assert f.get("no_copy") == 1, "a Frappe copy of the entry must not carry the link"
+    assert not f.get("reqd"), "optional: only copied entries have it"
+    assert f["description"] == (
+        "The cancelled Budget Cycle this entry was copied from (Copy Entries From). "
+        "Later writers may have changed its lines since: see Source.")
+
+
+def test_copied_from_cycle_follows_budget_upload():
+    names = [x["fieldname"] for x in _meta()["fields"]]
+    assert names[names.index("budget_upload") + 1] == "copied_from_cycle"
+    assert names[-1] == "copied_from_cycle", "last field, in the Source section"
 
 
 def test_tabs_and_sections():

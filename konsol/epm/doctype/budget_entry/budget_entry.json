@@ -13,7 +13,7 @@
  "search_fields": "cycle, data_area_id, layer",
  "sort_field": "creation",
  "sort_order": "DESC",
- "modified": "2026-11-13 12:00:00.000000",
+ "modified": "2026-12-02 12:00:00.000000",
  "fields": [
   {
    "fieldname": "entry_tab",
@@ -173,7 +173,7 @@
    "fieldname": "source",
    "fieldtype": "Select",
    "label": "Source",
-   "options": "\nUpload\nExcel\nDesk",
+   "options": "\nUpload\nExcel\nDesk\nCopy",
    "read_only": 1,
    "description": "Set by the writer that last changed this entry."
   },
@@ -184,6 +184,15 @@
    "options": "Budget Upload",
    "read_only": 1,
    "description": "The upload that last replaced this entry, when there was one."
+  },
+  {
+   "fieldname": "copied_from_cycle",
+   "fieldtype": "Link",
+   "label": "Copied From Cycle",
+   "options": "Budget Cycle",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "The cancelled Budget Cycle this entry was copied from (Copy Entries From). Later writers may have changed its lines since: see Source."
   }
  ],
  "permissions": [
