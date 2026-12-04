@@ -24,11 +24,13 @@ def source_problems(target, source, source_name=None):
     if source is None:
         return [f"Budget Cycle {source_name} does not exist."]
     name = source["name"]
+    # Before the state check: the target is always a draft, so a self-copy
+    # would otherwise read as "is a draft" (live test, 5 Dec 2026).
+    if name == target["name"]:
+        return ["A Budget Cycle cannot be copied into itself."]
     if source["docstatus"] != 2:
         state = _STATE.get(source["docstatus"], "not cancelled")
         return [f"Budget Cycle {name} is {state}: only a cancelled Cycle can be copied from."]
-    if name == target["name"]:
-        return ["A Budget Cycle cannot be copied into itself."]
     problems = []
     if source["scenario_id"] != target["scenario_id"]:
         problems.append(f"Budget Cycle {name} is of scenario {source['scenario_id']}, "
@@ -112,6 +114,8 @@ def refusal_message(report):
     for i in items:
         prefix = f"Entity {i['entity']}, layer {i['layer']}, period {i['fiscal_period']}: "
         messages += [prefix + m for m in i.get(key) or []]
+    # One entry's lines repeat its denial; list each message once, in order.
+    messages = list(dict.fromkeys(messages))
     extra = len(messages) - CAP
     messages = messages[:CAP]
     if extra > 0:
