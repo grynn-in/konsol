@@ -158,7 +158,7 @@ class ConsolidationGroup(NestedSet):
         # host-tested, and a module-level import would tie every loader of
         # this controller to it.
         from konsol.consolidation_policy_model import (
-            ACCOUNT_FIELDS, account_problems, policy_problems,
+            ACCOUNT_FIELDS, account_problems, budget_exit_problems, policy_problems,
         )
 
         # The deal doctypes shipped after this did, and a migrate runs
@@ -174,6 +174,7 @@ class ConsolidationGroup(NestedSet):
                 and frappe.db.exists("Business Disposal", live))
         )
         problems = policy_problems(self, has_deals)
+        problems += budget_exit_problems(self)
         # Every account that IS set must be a Published leaf of the chart;
         # which ones are required is a per-deal question the deal answers.
         chosen = [f for f in ACCOUNT_FIELDS if (getattr(self, f, None) or "").strip()]
