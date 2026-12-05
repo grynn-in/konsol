@@ -4,6 +4,27 @@ _Written 12 September 2026, refreshed that night, on 13 September, again for the
 
 ## Pick up here
 
+**Update (5 Dec 2026, later): five items merged; #552 step 1 in review.** None of the konsol changes below is deployed to the remote example sites yet.
+- **Copy Entries From a cancelled Budget Cycle** (konsol#527; konsol#633, 8b893970). Decided by Deepak Pai, 27 Nov 2026 (Q22 c).
+  - A draft Cycle copies the entries of a cancelled Cycle of the same scenario and year. Entries with no lines are copied too.
+  - The copy goes through the same intake checks as an upload.
+  - A copy into itself is refused by name, and each refusal is listed once.
+  - Live test on the local test site: 10/10 steps passed.
+- **Period-end and YTD measures** (konsol#607; konsolidat#408, 2607da3d; konsol#634, 7e857be4). Decided by Deepak Pai, 27 Nov 2026.
+  - The consolidated fact is now a dense table with `period_end_amount` and `ytd_amount` beside `movement`. The Consolidated Dataset exposes both as Measures.
+  - A warn test checks that the P&L of a closed year is closed. The condition for an open P&L was taken under the standing rule.
+  - Live A/B on the local v16 site: the movements had 0 differences, and the full build passed with no warnings.
+- **Shifted pre-#287 add-in formulas** (konsol#400; konsol#651, f681a40d). Eight tests prove that the server refuses a formula whose arguments shifted. The `checkArity` comment is corrected.
+- **CTA line** (konsol#654; konsol#655, 6b343ecf). Every row on the account `CTA` counts in the statement's CTA line, whatever its adjustment type, and the drill fetches those rows. Before this, such rows showed as "not in chart" and the CTA drill failed its total check.
+- **Excel on the web** (konsolidat#406; 9dbf45d7). One add-in header snippet is imported by every site block of the web server, and it is deployed to the three example sites. Checking K.* in Excel on the web (konsol#626, option b) waits on a sign-in by Deepak Pai.
+- **In review: konsol#552 step 1, the budget follows ownership at an exit** (konsol#661, konsolidat#412). Option C is Deepak Pai's (18 Nov 2026). The build questions Q1–Q8 were taken under the standing rule (5 Dec 2026, issue comment), not by him.
+  - After a full review and a re-review, every finding is fixed. The live A/B is running.
+  - After deploy, every Approved Budget stamped by an earlier fingerprint recipe reads stale once. To show it again, cancel and amend the Cycle, then the declaration.
+  - Follow-ups: konsol#652, the actuals exit-period P&L (being built); konsol#660, a step to equity in the budget (needs a decision).
+- **Open:**
+  - konsol#607 deploy to the example sites waits on Deepak Pai's go.
+  - konsol#632 and konsolidat#369 have HMDs being written.
+
 **Update (5 Dec 2026): allocation reporting, option E stages A–C merged: the allocated cost can now be seen** (konsol#269). Option E is Deepak Pai's (2 Dec 2026): a run report, then an allocated P&L, then an Excel measure, then a group view. D-only and A-only were rejected. Every stage passed a live test on the local test site, and both local stacks run konsol 37897bc4 with konsolidat 25ff2f3a.
 - **A: Cost Allocation Result** (konsol#630, 9e36302a). A Desk report on one approved run, opened with the run's View Result button, with four views: By Department, By Account, Lines and Absorption. Booked + Sent + Received = After, and the Total row shows conservation. A run of an entity outside the reader's scope is refused without naming the entity.
 - **B: Allocated P&L** (konsolidat#410, cf28e491; konsol#653, 68300254).
