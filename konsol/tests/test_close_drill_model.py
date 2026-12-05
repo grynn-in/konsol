@@ -654,3 +654,10 @@ def test_nci_layer_row_is_keyed():
     # konsol#654: an NCI attribution row now drills under the CTA heading;
     # its layer key is the adjustment type, not the label text.
     assert M._LAYER_KEY_BY_LABEL["Non-controlling interests"] == "nci_attribution"
+
+
+def test_unbalanced_drill_counts_an_ownership_exit_row_on_the_plug_account():
+    rows = [_row("UNBALANCED", 1000.0, "unbalanced", "ZZA"),
+            _row("UNBALANCED", -1000.0, "ownership_exit", "ZZA")]
+    result = M.unbalanced_drill(rows, _KEYS, None, 2, cycle=CYCLE)
+    assert result["total"] == 0.0

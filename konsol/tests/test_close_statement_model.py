@@ -864,3 +864,15 @@ def test_other_adjustment_types_on_cta_are_the_cta_line_too():
         out = M.heading_amounts(rows, _s_accounts(), {_KEY}, minor_unit=2)
         assert out["not_in_chart"] == {}, adjustment_type
         assert out["cta"] == -3.0, adjustment_type
+
+
+# --- the exit's reversal on the plug account is the Unbalanced line ---------
+
+def test_ownership_exit_on_unbalanced_nets_the_unbalanced_line_not_in_chart():
+    rows = [_row("4100", -1000.0, adjustment_type="entity"),
+            _row("UNBALANCED", 1000.0, adjustment_type="unbalanced"),
+            _row("4100", 200.0, adjustment_type="ownership_exit"),
+            _row("UNBALANCED", -200.0, adjustment_type="ownership_exit")]
+    out = M.heading_amounts(rows, _s_accounts(), {_KEY}, minor_unit=2)
+    assert out["not_in_chart"] == {}
+    assert out["unbalanced"] == 800.0
