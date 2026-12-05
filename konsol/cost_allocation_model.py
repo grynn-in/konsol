@@ -206,7 +206,7 @@ def intercompany_account_errors(pool, allocation_account=None):
     heading never declares allow_ic (group_chart_model refuses it), so a group
     entry lists the leaves under it. ``allocation_account``: the Allocation
     Account when it is intercompany, else None. Drivers are not here: an
-    Account Set driver reads its accounts as a statistic, nothing moves on them.
+    Account Set driver reads its accounts as a statistic, nothing is posted on them.
     """
     errs = []
     for declared, found in pool.items():

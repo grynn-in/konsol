@@ -36,8 +36,10 @@ In the worked example below, Headcount could be a Fixed Weights driver: HR 2, Sa
 An allocation may not move cost on an intercompany account: one with **Allow Intercompany** ticked in the group chart (Main Account). Consolidation eliminates intercompany balances, so allocated cost on such an account would be counted twice at group level, or show a cost the group does not have.
 
 - A rule set refuses to save a **Cost Pool Account** that is intercompany, or a heading with an intercompany account under it (a group includes its descendants), and an intercompany **Allocation Account**. The message names the account and what to change.
+- The check runs when the rule set is Active. A Draft or Inactive rule set from before this rule can still be edited and retired; making it Active is refused until the account is changed.
 - If an account becomes intercompany after the rule set was saved, approving a run refuses and names the run, the rule set and the account. Change the rule set, then compute the weights again.
-- An **Account Set** driver may read intercompany accounts. Its accounts are a statistic the pool is split by: nothing moves on them, and nothing of them reaches the allocated P&L. Whether intercompany revenue should drive a split is your policy.
+- A run that is already approved is not re-checked: the next migrate reports every approved run and rule set on an intercompany account. Cancel and re-approve such a run after changing the rule set.
+- An **Account Set** driver may read intercompany accounts. Its accounts are a statistic the pool is split by: nothing is posted on them. A Declared Rate charge is rate × driver units, but it is booked on the Allocation Account, which is checked. Whether intercompany revenue should drive a split is your policy.
 
 ## Methods
 

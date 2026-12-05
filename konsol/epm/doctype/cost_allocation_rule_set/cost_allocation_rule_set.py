@@ -12,7 +12,8 @@ Account mode, because the charge is credited to the sender on that account.
 konsol#755: a Cost Pool Account (or an account under a pool heading) and the
 Allocation Account may not be intercompany (Main Account.allow_ic): consolidation
 eliminates those balances, so the group view would count the allocated cost
-twice. The run re-checks at its approval; an Account Set driver is not checked.
+twice. Checked on an Active save; the run re-checks at its approval. An Account
+Set driver is not checked: nothing is posted on its accounts.
 """
 from fractions import Fraction
 
@@ -87,7 +88,15 @@ class CostAllocationRuleSet(Document):
         eliminates those balances, so allocated cost on one would be counted
         twice in the group view, or show a cost the group does not have. One
         chart read for the pool and the allocation account together; the
-        Account Set drivers are not checked (their accounts are a statistic)."""
+        Account Set drivers are not checked (their accounts are a statistic,
+        nothing is posted on them).
+
+        Active saves only (review m1 on konsol#756): a run needs an Active rule
+        set, so that is where the group view is at stake. A Draft or Inactive
+        save is allowed, so a rule set from before this rule can be edited and
+        retired; activating it is refused until the account is changed."""
+        if getattr(self, "status", None) != "Active":
+            return []
         pool = [r["main_account"] for r in _rows(getattr(self, "accounts", None)) if r.get("main_account")]
         allocation = getattr(self, "allocation_account", None) or None
         asked = list(dict.fromkeys(pool + ([allocation] if allocation else [])))

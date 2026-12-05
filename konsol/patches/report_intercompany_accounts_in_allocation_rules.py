@@ -13,13 +13,35 @@ reports: it names each one on the migrate log and in the Error Log, with the
 rule set's own refusal message, and changes nothing. The site decides whether
 to change the rule set (then recompute and re-approve the run) or to clear
 Allow Intercompany on the account. Driver accounts are not reported: an
-Account Set driver reads them as a statistic, nothing moves on them.
+Account Set driver reads them as a statistic, nothing is posted on them.
+
+Runs before the schema sync (patches.txt has no post_model_sync section), so a
+table or column the sync has not created yet skips the report with one line.
 """
 import frappe
 
 from konsol import cost_allocation_model as model
 
 PATCH = "report_intercompany_accounts_in_allocation_rules"
+#: read by this patch; patches.txt has no post_model_sync section, so they may
+#: not exist yet on a site upgrading from before the allocation doctypes
+TABLES = ("Cost Allocation Rule Set", "Cost Allocation Rule Set Account",
+          "Cost Allocation Run", "Cost Allocation Run Account")
+#: added in 2b-1; a Run Account snapshot from before it has no declared account
+RUN_ACCOUNT_COLUMN = ("Cost Allocation Run Account", "declared_account")
+
+
+def _not_ready():
+    """Why the report cannot run yet, or None: a table or column the model
+    sync has not created (review M1 on konsol#756)."""
+    for table in TABLES:
+        if not frappe.db.table_exists(table):
+            return ("table %s does not exist yet (it is created by the model sync that "
+                    "follows the patches)" % table)
+    if not frappe.db.has_column(*RUN_ACCOUNT_COLUMN):
+        return ("column %s of %s does not exist yet (it is added by the model sync that "
+                "follows the patches)" % (RUN_ACCOUNT_COLUMN[1], RUN_ACCOUNT_COLUMN[0]))
+    return None
 
 
 def _intercompany_leaves():
@@ -110,6 +132,10 @@ def _run_lines(ic):
 
 
 def execute():
+    reason = _not_ready()
+    if reason:
+        print("%s: skipped, %s; run the report after migrate if needed." % (PATCH, reason))
+        return
     quiet = "%s: no cost allocation rule set or approved run names an intercompany account." % PATCH
     ic = _intercompany_leaves()
     if not ic:

@@ -895,7 +895,7 @@ class CostAllocationRun(Document):
         snapshotted pool accounts (already expanded to leaves) and the
         allocation account are re-read FOR UPDATE; the refusal names the run,
         the rule set and every account. The driver accounts are not checked:
-        an Account Set driver reads them as a statistic, nothing moves on them."""
+        an Account Set driver reads them as a statistic, nothing is posted on them."""
         rows = _rows(self.get("accounts"))
         allocation = self.get("allocation_account") or None
         ic = set(_intercompany_among([r.get("main_account") for r in rows] + [allocation]))
