@@ -77,6 +77,20 @@ def _deal_value(field, value):
     return float(value)
 
 
+def queue_build_request(doc, method, scope):
+    """konsol#552 K7: hooks.py requests the mapped "consolidation" build on
+    submit and cancel; the budget's ownership-exit layer is in the scenarios
+    domain, so the controller requests that too, through the same call EPM
+    Fiscal Year's status move uses (queue_consolidation_build with a scope: a
+    job after the commit, its job_id carrying the scope, a Build Approval
+    debounced per scope, so neither request swallows the other). No field is
+    allow_on_submit, so submit and cancel are the only changes after
+    submission. Imported here: tasks.py imports the Airbyte client."""
+    from konsol.tasks import queue_consolidation_build
+
+    queue_consolidation_build(doc, method, scope=scope)
+
+
 def _pct(value):
     """A percentage as typed: 80 for 80.0, 10.5 for 10.5."""
     return f"{float(value or 0):g}"
@@ -423,11 +437,13 @@ class OwnershipPeriod(Document):
         self._end_predecessor()
         sync_doctype_after_commit(self.doctype, self.CH_TABLE, self.CH_FIELD_MAP)
         after_commit_once(("consolidation_hierarchy",), _resync_closure)
+        queue_build_request(self, "on_submit", scope="scenarios")
 
     def on_cancel(self):
         self._restore_predecessor()
         sync_doctype_after_commit(self.doctype, self.CH_TABLE, self.CH_FIELD_MAP)
         after_commit_once(("consolidation_hierarchy",), _resync_closure)
+        queue_build_request(self, "on_cancel", scope="scenarios")
 
     # -- ownership change (#305-Q1-1, Deepak Pai 7 Oct 2026) -------------------
     #

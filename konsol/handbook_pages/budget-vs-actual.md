@@ -87,4 +87,20 @@ A Budget Cycle named by a submitted Approved Budget cannot be cancelled. Cancel 
 
 ## An entity that leaves the group during the plan
 
-Today the budget shows what the warehouse holds for every entity in the Cycle, whatever the entity's ownership window; how an exit should cut the budget is not decided yet.
+The group root has a field, **Budget Exit Treatment** (`budget_exit_treatment`). It has no default and is not required at save.
+
+Under **Follow ownership**, the consolidated budget derecognises an entity that leaves the group inside a budget year. It does so in the entity's exit period. It reverses the balance-sheet balances the budget carried for the entity, its unbalanced plug, its CTA and its NCI. The offset goes to the root's Exit Gain/Loss Account. If a full Business Disposal ended the link, it goes to the Disposal Gain/Loss Account. This is a separate budget layer, **Ownership exit**.
+
+The exit-period P&L follows the root's Partial Period Treatment. Under Stub trial balance there is no budget stub, so the whole period is used. The actuals do not yet prorate the P&L of an entity that leaves without a Business Disposal, so under Pro-rate by days the budget and the actuals differ in that exit period.
+
+As approved, scope line: refused at save. Not built yet.
+
+The build stops with an ERROR when an exit falls inside a year with an approved Budget Cycle (any scenario, forecast rounds included) and one of these is true:
+
+- the root's treatment is not Follow ownership;
+- the account the exit needs is blank;
+- the exit is mid-period and there is no Partial Period Treatment.
+
+The build gives a WARN when budget rows exist for an entity after its exit. The warning names them. The build leaves them out of the consolidated budget, because the entity is no longer in the group. A re-entry inside the same budget year is not handled yet. The same warning names it.
+
+If you change the Budget Exit Treatment, the Partial Period Treatment or the Exit Gain/Loss Account, an approved Budget Cycle reads as stale. A change to one of those fields, or to an Ownership Period, also requests a budget (scenarios) rebuild.

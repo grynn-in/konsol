@@ -31,6 +31,9 @@ EXPECTED_SCENARIOS_LINES = [
     "      # --- Domain: scenarios ---",
     "      gold_budget_entity_ownership:",
     "        +tags: ['gold', 'domain:scenarios']",
+    # konsol#552 K4: the budget ownership exits (scenarios)
+    "      gold_budget_ownership_exits:",
+    "        +tags: ['gold', 'domain:scenarios']",
     # konsol#348 S6 KC2: the consolidated budget fact (K.EPM consolidated_budget)
     "      gold_consolidated_budget_fact:",
     "        +tags: ['gold', 'domain:scenarios']",

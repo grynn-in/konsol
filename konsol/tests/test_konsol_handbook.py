@@ -243,8 +243,8 @@ def test_the_shipped_guide_has_the_budget_against_actuals_page():
     """konsol#348 S5 K14: the Budget columns' page, for everyone, in Concepts.
     It names what the columns are, that the budget is before eliminations,
     the balance sheet basis, every blank-column state and what to do, the
-    drill and its rate, the export, the cancel rule, and (one line) that an
-    entity leaving mid-plan is shown as the warehouse holds it today. No
+    drill and its rate, the export, the cancel rule, and the exit
+    treatment for an entity leaving mid-plan. No
     issue numbers in user text (konsol#371-7)."""
     import re
     pages = {p["slug"]: p for p in M.load_product_pages(PAGES)}
@@ -264,9 +264,12 @@ def test_the_shipped_guide_has_the_budget_against_actuals_page():
         "Cancel the Approved Budget first",
     ):
         assert phrase in text, phrase
-    exit_line = [ln for ln in text.splitlines() if not ln.startswith("#")
-                 and ("leaves the group" in ln or "exit" in ln.lower())]
-    assert exit_line and "today" in exit_line[-1].lower(), exit_line
+    # konsol#552 K8: the exit is decided; the page names the field, the layer
+    # and the build's ERROR and WARN.
+    for phrase in ("Budget Exit Treatment", "Follow ownership", "Ownership exit",
+                   "Exit Gain/Loss Account", "Disposal Gain/Loss Account",
+                   "Partial Period Treatment", "ERROR", "WARN", "reads as stale"):
+        assert phrase in text, phrase
     assert not re.search(r"#\d+", text), "no issue numbers in user text"
     # BUD-4-2 (review D1): a missing budget shows a state, never a blank column or a zero.
     assert "never a blank column" in text and " 0 " not in text.replace("P0", "")

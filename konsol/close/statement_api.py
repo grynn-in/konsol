@@ -312,7 +312,7 @@ _BUDGET_UNBALANCED_SQL = (
     "FROM epm_gold.gold_fully_consolidated_budget "
     "WHERE consolidation_group = {group:String} AND scenario_id = {scenario:String} "
     "AND cycle = {cycle:String} AND layer IN {layers:Array(String)} AND fiscal_year <= {fy:UInt32} "
-    "AND adjustment_type = 'unbalanced' "
+    "AND (adjustment_type = 'unbalanced' OR main_account = 'UNBALANCED') "
     "GROUP BY fiscal_year, fiscal_period, data_area_id, main_account, adjustment_type"
 )
 #: S5-Q7 (a): the rate each budget account was translated at, per (entity,

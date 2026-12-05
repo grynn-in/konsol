@@ -68,6 +68,8 @@ SECTIONS = (PL, BS)
 #: literal 'UNBALANCED'). Decided konsol#348 S5-Q3 (a): its own bucket and
 #: Balance Sheet line, counted in the residual. Actuals rows never carry it.
 UNBALANCED = "unbalanced"
+#: The plug's literal ``main_account``, whatever the row's adjustment type.
+UNBALANCED_ACCOUNT = "UNBALANCED"
 #: The literal account the translation difference posts on (not a chart code).
 CTA_ACCOUNT = "CTA"
 
@@ -163,9 +165,11 @@ def heading_amounts(rows, accounts, keys, minor_unit):
         or posted to a heading (``is_group``); CTA and unbalanced rows are
         excluded from this bucket even though their ``main_account`` is the
         literal ``"CTA"`` / ``"UNBALANCED"``, which is never a chart code.
-      - ``cta``: the sum of rows with ``adjustment_type == "cta"``.
+      - ``cta``: the sum of rows with ``adjustment_type == "cta"`` or the
+        literal account ``CTA``.
       - ``unbalanced``: the sum of rows with ``adjustment_type ==
-        "unbalanced"`` — the budget's balancing plug
+        "unbalanced"`` or the literal account ``UNBALANCED`` (the exit layer
+        posts its reversal there) — the budget's balancing plug
         (gold_fully_consolidated_budget writes one per entity and period;
         konsol#348 S5-Q3 a). Actuals rows never carry it, so it is 0 there.
       - ``pl_total``: the Profit and Loss section sum (headings +
@@ -210,7 +214,9 @@ def heading_amounts(rows, accounts, keys, minor_unit):
         if row.get("adjustment_type") == "cta" or code == CTA_ACCOUNT:
             cta_total += amount
             continue
-        if row.get("adjustment_type") == UNBALANCED:
+        # The plug's literal account decides too: the exit layer posts its
+        # reversal on 'UNBALANCED' as ownership_exit.
+        if row.get("adjustment_type") == UNBALANCED or code == UNBALANCED_ACCOUNT:
             unbalanced_total += amount
             continue
 

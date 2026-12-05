@@ -215,3 +215,18 @@ def test_module_imports_no_frappe():
             assert not any(a.name.split(".")[0] in ("frappe", "konsol") for a in node.names)
         if isinstance(node, ast.ImportFrom):
             assert (node.module or "").split(".")[0] not in ("frappe", "konsol")
+
+
+def test_a_recipe_change_says_to_re_approve_not_that_inputs_changed():
+    """check_input_fingerprint reports reason "recipe" for a stamp made under
+    an earlier recipe: nothing the user edited changed, so the sentence says
+    the Cycle must be approved again, and still shows no figures."""
+    fp = {**_fingerprint(matches=False, stored="v3:aaaa", current="v4:bbbb"), "reason": "recipe"}
+    out = _state(declaration=_declaration(input_fingerprint="v3:aaaa"), fingerprint=fp)
+    assert out["state"] == M.INPUTS_CHANGED
+    assert out["layers"] is None
+    assert "earlier fingerprint recipe" in out["message"], out["message"]
+    assert "re-approved" not in out["message"], out["message"]
+    assert "cancel and amend the Cycle and the declaration" in out["message"], out["message"]
+    assert "whose inputs have changed" not in out["message"], out["message"]
+    assert "#" not in out["message"].replace(f"#{CYCLE}", "")

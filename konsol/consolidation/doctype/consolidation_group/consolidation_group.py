@@ -94,6 +94,8 @@ class ConsolidationGroup(NestedSet):
         "partial_period_treatment": "partial_period_treatment",
         # konsolidat#335: the account a bare Ownership Period end posts to; last.
         "exit_gain_loss_account": "exit_gain_loss_account",
+        # konsol#552: how the budget treats an exit inside a budget year; last.
+        "budget_exit_treatment": "budget_exit_treatment",
     }
 
     # PRD-8 / F2: the link closure, computed by a path walk over the links.
@@ -158,7 +160,7 @@ class ConsolidationGroup(NestedSet):
         # host-tested, and a module-level import would tie every loader of
         # this controller to it.
         from konsol.consolidation_policy_model import (
-            ACCOUNT_FIELDS, account_problems, policy_problems,
+            ACCOUNT_FIELDS, account_problems, budget_exit_problems, policy_problems,
         )
 
         # The deal doctypes shipped after this did, and a migrate runs
@@ -174,6 +176,7 @@ class ConsolidationGroup(NestedSet):
                 and frappe.db.exists("Business Disposal", live))
         )
         problems = policy_problems(self, has_deals)
+        problems += budget_exit_problems(self)
         # Every account that IS set must be a Published leaf of the chart;
         # which ones are required is a per-deal question the deal answers.
         chosen = [f for f in ACCOUNT_FIELDS if (getattr(self, f, None) or "").strip()]
@@ -258,6 +261,7 @@ class ConsolidationGroup(NestedSet):
         self._warn_if_no_ownership_period()
         super().on_update()
         self._queue_sync()
+        self._request_budget_rebuild("on_update")
 
     def on_trash(self):
         # F8 (#290): before the tree check, so the sentence names the periods.
@@ -273,6 +277,51 @@ class ConsolidationGroup(NestedSet):
         """after_delete, not on_trash: on_trash runs before the row is gone, so
         the full-table re-send put it straight back (#120)."""
         self._queue_sync()
+
+    #: konsol#552 K7: the root's policy the budget reads (the ownership-exit
+    #: layer and the consolidated budget TB are in the scenarios domain).
+    BUDGET_POLICY_FIELDS = ("budget_exit_treatment", "partial_period_treatment",
+                            "exit_gain_loss_account", "disposal_gain_loss_account", "nci_account")
+
+    def _policy_field_changed(self, field):
+        """has_value_changed, with NULL and '' the same value: a column added
+        by migrate reads NULL in the saved copy and '' on the form, and that
+        first save changes nothing the budget reads (live A/B, 5 Dec 2026)."""
+        if not self.has_value_changed(field):
+            return False
+        before = self.get_doc_before_save()
+        if before is None:
+            return True
+        return (before.get(field) or "") != (getattr(self, field, None) or "")
+
+    def _request_budget_rebuild(self, method):
+        """hooks.py requests the mapped "consolidation" build on every save,
+        which does not rebuild the budget. When a root's policy field the
+        budget reads changed, also request "scenarios", through the same call
+        EPM Fiscal Year's status move uses (queue_consolidation_build with a
+        scope: a job after the commit, its job_id carrying the scope, and a
+        Build Approval debounced per scope, so neither request swallows the
+        other). A policy root is every group node that names no entity (dbt
+        reads each group code's own row with data_area_id = ''), the same
+        predicate the budget fingerprint's group policy uses: a sub-group
+        counts as well as the top group, and is_group does not decide.
+        has_value_changed is True for a new
+        document."""
+        from konsol.epm.budget_fingerprint_model import has_policy, is_policy_root
+
+        if not is_policy_root({"data_area_id": self.data_area_id}):
+            return
+        if not any(self._policy_field_changed(f) for f in self.BUDGET_POLICY_FIELDS):
+            return
+        # A new root with every policy field blank contributes nothing to dbt
+        # or to the fingerprint; a saved root that just cleared its last field
+        # does change both.
+        if self.get_doc_before_save() is None and not has_policy(
+                {f: getattr(self, f, None) for f in self.BUDGET_POLICY_FIELDS}):
+            return
+        from konsol.tasks import queue_consolidation_build
+
+        queue_consolidation_build(self, method, scope="scenarios")
 
     def _queue_sync(self):
         """After the commit, once per transaction (konsol#124).

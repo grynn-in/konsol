@@ -564,3 +564,19 @@ def test_a_budget_worksheet_lays_out_the_plug_as_a_labelled_column_and_foots():
     assert [line["key"] for line in M.to_ids(result)["lines"]][-1] == "unbalanced"
     assert plug["cells"][("layer", "unbalanced")] == 700.0 and plug["consolidated"] == 700.0
     assert result["total"]["consolidated"] == 0.0
+
+
+# ---- the plug's and the CTA's literal account decide, whatever the type ----------------
+# (konsol#552 round 2; statement_model: the exit layer posts ownership_exit rows
+# on 'UNBALANCED' and 'CTA'.)
+
+def test_an_ownership_exit_row_on_the_unbalanced_account_is_the_unbalanced_line():
+    r = arow("UNBALANCED", 2025, 3, "ownership_exit")
+    assert M.row_key(r, ACCOUNTS, {}) == M.UNBALANCED
+    assert M.row_key(r, ACCOUNTS, {"cta_account": "3100"}) == M.UNBALANCED
+
+
+def test_an_ownership_exit_row_on_the_cta_account_is_placed_like_cta():
+    r = arow("CTA", 2025, 3, "ownership_exit")
+    assert M.row_key(r, ACCOUNTS, {"cta_account": "3100"}) == ("account", "3100")
+    assert M.row_key(r, ACCOUNTS, {}) == M.CTA_UNDECLARED

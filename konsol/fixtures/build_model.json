@@ -31,6 +31,12 @@
  },
  {
   "doctype": "Build Model",
+  "name": "gold_budget_ownership_exits",
+  "model_name": "gold_budget_ownership_exits",
+  "build_domain": "scenarios"
+ },
+ {
+  "doctype": "Build Model",
   "name": "gold_business_combination_journal",
   "model_name": "gold_business_combination_journal",
   "build_domain": "consolidation"

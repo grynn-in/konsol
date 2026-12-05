@@ -35,6 +35,10 @@ BARGAIN = ("Recognise gain", "Refuse")
 #: Known debt: like the other policy fields it is not effective-dated, so a
 #: change applies to every period; a validity window is a later decision.
 PARTIAL_PERIOD_TREATMENTS = ("Whole period", "Pro-rate by days", "Stub trial balance")
+#: How a budget exit is treated when a link ends (konsol#552). Declared on the
+#: group root and not required at deal time: the build checks it. ``As approved,
+#: scope line`` is not built yet (konsol#552 step 2).
+BUDGET_EXIT_TREATMENTS = ("Follow ownership", "As approved, scope line")
 
 #: The policy fieldnames on the Consolidation Group root (design 1a).
 #: ``goodwill_method`` keeps its name and is the NCI measurement.
@@ -76,6 +80,7 @@ LABELS = {
     "measurement_period": "Measurement Period",
     "bargain_purchase": "Bargain Purchase",
     "partial_period_treatment": "Partial Period Treatment",
+    "budget_exit_treatment": "Budget Exit Treatment",
     "goodwill_account": "Goodwill Account",
     "fair_value_adjustment_account": "Fair Value Adjustment Account",
     "investment_account": "Investment in Subsidiaries Account",
@@ -192,6 +197,26 @@ def policy_problems(group, has_deals):
             "saying which framework it is."
         )
     return problems
+
+
+def budget_exit_problems(group):
+    """Sentences describing the group root's budget exit treatment.
+
+    Blank is allowed here: the build refuses it, not save. Only "Follow ownership"
+    builds today.
+    """
+    raw = _text(_get(group, "budget_exit_treatment"))
+    if not raw or raw == "Follow ownership":
+        return []
+    if raw == "As approved, scope line":
+        return [
+            f'{_PREFIX}{LABELS["budget_exit_treatment"]} "{raw}" is not built yet '
+            "(konsol#552 step 2); choose Follow ownership."
+        ]
+    return [
+        f'{_PREFIX}{LABELS["budget_exit_treatment"]} "{raw}" is not one of '
+        f"{_allowed(BUDGET_EXIT_TREATMENTS)}."
+    ]
 
 
 def required_accounts(policy, deal):

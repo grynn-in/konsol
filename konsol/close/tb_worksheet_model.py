@@ -96,11 +96,14 @@ def row_key(row, accounts, declared):
     A code missing from the Published chart is never dropped.
     """
     code = row["main_account"]
-    if row.get("adjustment_type") == "unbalanced":
-        return UNBALANCED
+    # The account decides, not the adjustment type (statement_model, konsol#654):
+    # the exit layer posts ownership_exit rows on 'CTA' and 'UNBALANCED'. CTA
+    # first, then the plug, as the statement orders them.
     if row.get("adjustment_type") == "cta" or code == _CTA_CODE:
         cta_account = (declared or {}).get("cta_account")
         return ("account", cta_account) if cta_account else CTA_UNDECLARED
+    if row.get("adjustment_type") == "unbalanced" or code == _UNBALANCED_CODE:
+        return UNBALANCED
     if code not in accounts:
         return ("not_in_chart", code)
     return ("account", code)

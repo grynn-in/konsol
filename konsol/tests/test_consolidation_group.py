@@ -35,8 +35,9 @@ NEW_COLUMNS = (
 ) + tuple(f for f in P.ACCOUNT_FIELDS if f != "exit_gain_loss_account") + (
     # konsolidat#171: added after the accounts, where _ADDED_COLUMNS puts it on
     # an existing table, so a fresh table and an upgraded one have the same
-    # column order. konsolidat#335 then appends exit_gain_loss_account last.
-    "partial_period_treatment", "exit_gain_loss_account",
+    # column order. konsolidat#335 then appends exit_gain_loss_account, and
+    # konsol#552 budget_exit_treatment last.
+    "partial_period_treatment", "exit_gain_loss_account", "budget_exit_treatment",
 )
 
 SELECT_OPTIONS = {
@@ -46,7 +47,7 @@ SELECT_OPTIONS = {
     "acquisition_costs_treatment": "Expense\nCapitalise",
     "measurement_period": "Off\n12 months",
     "bargain_purchase": "Recognise gain\nRefuse",
-    "partial_period_treatment": "Whole period\nPro-rate by days\nStub trial balance",
+    "partial_period_treatment": "\nWhole period\nPro-rate by days\nStub trial balance",
 }
 
 
@@ -147,8 +148,9 @@ def test_select_options_are_exactly_the_rule_modules():
         "measurement_period": P.MEASUREMENT_PERIODS, "bargain_purchase": P.BARGAIN,
         "partial_period_treatment": P.PARTIAL_PERIOD_TREATMENTS,
     }
+    blank_first = {"partial_period_treatment"}   # declared, never defaulted (live A/B 5 Dec 2026)
     for fn, options in allowed.items():
-        assert fields[fn]["options"].split("\n") == list(options), fn
+        assert fields[fn]["options"].split("\n") == ([""] if fn in blank_first else []) + list(options), fn
 
 
 def test_the_nine_declared_accounts_link_to_the_chart():
@@ -562,18 +564,18 @@ def test_partial_period_treatment_has_no_default_and_says_what_each_value_does()
         assert text in desc, text
 
 
-def test_partial_period_treatment_is_the_last_warehouse_column():
-    assert NEW_COLUMNS[-2] == "partial_period_treatment"
-    assert _ddl_columns("epm_gold.consolidation_groups")[-2] == "partial_period_treatment"
+def test_partial_period_treatment_is_the_third_to_last_warehouse_column():
+    assert NEW_COLUMNS[-3] == "partial_period_treatment"
+    assert _ddl_columns("epm_gold.consolidation_groups")[-3] == "partial_period_treatment"
     assert _source().count('"partial_period_treatment": "partial_period_treatment"') == 1
 
 
-def test_exit_gain_loss_account_is_declared_optional_and_the_last_warehouse_column():
+def test_exit_gain_loss_account_is_declared_optional_and_the_second_to_last_warehouse_column():
     """konsolidat#335: the account an Ownership Period's bare end posts to. Not
     reqd here (konsol#K2 adds the conditional requirement); may equal the
     disposal account."""
-    assert NEW_COLUMNS[-1] == "exit_gain_loss_account"
-    assert _ddl_columns("epm_gold.consolidation_groups")[-1] == "exit_gain_loss_account"
+    assert NEW_COLUMNS[-2] == "exit_gain_loss_account"
+    assert _ddl_columns("epm_gold.consolidation_groups")[-2] == "exit_gain_loss_account"
     assert _source().count('"exit_gain_loss_account": "exit_gain_loss_account"') == 1
     assert P.ACCOUNT_FIELDS[-1] == "exit_gain_loss_account"
     assert P.LABELS["exit_gain_loss_account"] == "Exit Gain/Loss Account"
@@ -583,3 +585,193 @@ def test_exit_gain_loss_account_is_declared_optional_and_the_last_warehouse_colu
     assert f["description"] == (
         "Posts the gain or loss when an Ownership Period ends without a Business "
         "Disposal (konsolidat#335). May be the same account as the disposal gain/loss account.")
+
+
+def test_budget_exit_treatment_is_declared_after_partial_period_without_default():
+    """konsol#552 K2: a Select on the root, no default, not reqd (the build
+    refuses blank when an exit falls in an approved budget year)."""
+    names = [f["fieldname"] for f in _meta()["fields"]]
+    assert names.index("budget_exit_treatment") == names.index("partial_period_treatment") + 1
+    f = _fields()["budget_exit_treatment"]
+    assert f["fieldtype"] == "Select"
+    assert f["label"] == P.LABELS["budget_exit_treatment"] == "Budget Exit Treatment"
+    assert f["options"] == "\nFollow ownership\nAs approved, scope line"
+    assert f["depends_on"] == ROOT_ONLY
+    assert "default" not in f and not f.get("reqd")
+    assert f["description"] == (
+        "How the budget treats an entity that leaves the group inside a budget year "
+        "(konsol#552). Follow ownership: the budget derecognises the entity at its exit, "
+        "like actuals. Required by the build when an exit falls in a year with an approved "
+        "Budget Cycle. 'As approved, scope line' is not built yet.")
+
+
+def test_save_refuses_as_approved_scope_line_by_its_sentence():
+    with _facts(deals=()):
+        _root(budget_exit_treatment="Follow ownership")._validate_policy()
+        _root(budget_exit_treatment="")._validate_policy()
+        _refused(_root(budget_exit_treatment="As approved, scope line"),
+                 'Budget Exit Treatment "As approved, scope line" is not built yet')
+
+
+def test_budget_exit_treatment_is_the_last_warehouse_column():
+    """konsol#552 K3: last in the column map, the DDL and _ADDED_COLUMNS."""
+    assert NEW_COLUMNS[-1] == "budget_exit_treatment"
+    assert _ddl_columns("epm_gold.consolidation_groups")[-1] == "budget_exit_treatment"
+    assert _source().count('"budget_exit_treatment": "budget_exit_treatment"') == 1
+
+
+# --- konsol#552 K7: a root's budget policy also requests the scenarios build --
+
+BUDGET_POLICY_FIELDS = ("budget_exit_treatment", "partial_period_treatment", "exit_gain_loss_account",
+                        "disposal_gain_loss_account", "nci_account")
+
+
+@contextlib.contextmanager
+def _build_requests():
+    """konsol.tasks stubbed: yields the (doctype, name, method, scope)
+    requests the controller makes itself (scope None is the mapped one, which
+    hooks.py requests on every save)."""
+    made = []
+    tasks = types.ModuleType("konsol.tasks")
+    tasks.queue_consolidation_build = lambda doc, method, scope=None: made.append(
+        (doc.doctype, doc.name, method, scope))
+    saved = sys.modules.get("konsol.tasks")
+    sys.modules["konsol.tasks"] = tasks
+    try:
+        yield made
+    finally:
+        if saved is None:
+            sys.modules.pop("konsol.tasks", None)
+        else:
+            sys.modules["konsol.tasks"] = saved
+
+
+def _saved_group(changed=(), parent=None, new=False):
+    """A group as on_update sees it: ``changed`` are the fields whose value
+    differs from the saved copy (Frappe's has_value_changed)."""
+    d = _root(parent_consolidation_group=parent)
+    d.doctype, d.name = "Consolidation Group", "CG-ZZGRP-"
+    d.has_value_changed = lambda field: field in changed
+    d.budget_exit_treatment = "Follow ownership"   # a root with a policy
+    d.get_doc_before_save = lambda: None if new else _Before(d, changed)
+    return d
+
+
+class _Before:
+    """The saved copy: a changed field held another value, the rest the same."""
+
+    def __init__(self, doc, changed):
+        self._doc, self._changed = doc, changed
+
+    def get(self, field):
+        return "ZZOLD" if field in self._changed else getattr(self._doc, field, None)
+
+
+def test_a_root_policy_change_also_requests_the_scenarios_build():
+    """The budget reads these five from the root, and its consolidated layers
+    are in the scenarios domain, which the consolidation build (requested by
+    hooks.py) does not reach. Each one alone adds the request."""
+    for field in BUDGET_POLICY_FIELDS:
+        with _build_requests() as made:
+            _saved_group(changed=(field,))._request_budget_rebuild("on_update")
+        assert made == [("Consolidation Group", "CG-ZZGRP-", "on_update", "scenarios")], (field, made)
+
+
+def test_the_five_fields_are_the_ones_the_warehouse_receives():
+    """A guard on the list: each is a real field and a synced column."""
+    assert set(BUDGET_POLICY_FIELDS) <= set(_fields())
+    assert set(BUDGET_POLICY_FIELDS) <= set(M.ConsolidationGroup.CH_FIELD_MAP.values())
+    assert tuple(M.ConsolidationGroup.BUDGET_POLICY_FIELDS) == BUDGET_POLICY_FIELDS
+
+
+def test_an_unrelated_group_change_adds_no_scenarios_request():
+    with _build_requests() as made:
+        _saved_group(changed=("entity_name", "reporting_currency", "goodwill_method",
+                              "ic_difference_account", "goodwill_account"))._request_budget_rebuild("on_update")
+        _saved_group(changed=())._request_budget_rebuild("on_update")
+    assert made == []
+
+
+def test_an_entity_node_never_requests_it():
+    """dbt reads a policy from every group node that names no entity; a node
+    that names an entity (or is not a group) is no policy root, even if one of
+    the five fields somehow changed on it."""
+    with _build_requests() as made:
+        d = _saved_group(changed=BUDGET_POLICY_FIELDS)
+        d.data_area_id = "ZZ01"
+        d._request_budget_rebuild("on_update")
+    assert made == []
+
+
+def test_a_blank_entity_is_a_policy_root_whatever_is_group_says():
+    """dbt reads every row with data_area_id = '' as a policy root."""
+    with _build_requests() as made:
+        e = _saved_group(changed=BUDGET_POLICY_FIELDS)
+        e.is_group = 0
+        e.budget_exit_treatment = "Follow ownership"
+        e._request_budget_rebuild("on_update")
+    assert len(made) == 1
+
+
+def test_a_new_group_with_every_policy_field_blank_requests_nothing():
+    """has_value_changed is True for a new document, but an all-blank row
+    contributes nothing to dbt or to the fingerprint."""
+    with _build_requests() as made:
+        d = _saved_group(changed=BUDGET_POLICY_FIELDS, new=True)
+        d.budget_exit_treatment = ""
+        d._request_budget_rebuild("on_update")
+    assert made == []
+
+
+def test_clearing_the_last_policy_field_of_a_saved_root_still_requests_it():
+    with _build_requests() as made:
+        d = _saved_group(changed=("budget_exit_treatment",))
+        d.budget_exit_treatment = ""
+        d._request_budget_rebuild("on_update")
+    assert len(made) == 1
+
+
+def test_a_sub_group_policy_change_requests_it_too():
+    """dbt reads every group code's own row with data_area_id = '': a
+    sub-group (a parent, no entity) is a policy root like the top one."""
+    with _build_requests() as made:
+        _saved_group(changed=BUDGET_POLICY_FIELDS, parent="ZZGRP")._request_budget_rebuild("on_update")
+    assert made == [("Consolidation Group", "CG-ZZGRP-", "on_update", "scenarios")]
+
+
+def test_on_update_makes_the_request_and_a_delete_does_not():
+    """on_update calls it, once, and a delete does not."""
+    assert "self._request_budget_rebuild(" in _body(_source(), "on_update")
+    assert "_request_budget_rebuild" not in _body(_source(), "after_delete")
+
+
+def test_the_fingerprint_hashes_the_same_policy_fields_the_group_requests_a_rebuild_for():
+    """One list in two places: a field the budget reads must both rebuild it
+    and mark an Approved Budget stale."""
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "epm", "budget_fingerprint_model.py")
+    spec = importlib.util.spec_from_file_location("bfm_for_policy_pin", path)
+    model = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(model)
+    assert tuple(model.POLICY_FIELDS) == tuple(M.ConsolidationGroup.BUDGET_POLICY_FIELDS)
+
+
+def test_partial_period_treatment_offers_a_blank_first_option():
+    """A Select with no blank option defaults to its first value: a new group
+    (a sub-group too) was saved 'Whole period' though the field says "no
+    default", and the budget fingerprint then hashed that row, staling every
+    Approved Budget (live A/B, 5 Dec 2026)."""
+    assert _fields()["partial_period_treatment"]["options"].startswith("\n")
+
+
+def test_null_to_blank_on_the_first_save_after_migrate_requests_nothing():
+    """A new column reads NULL in the saved copy and '' on the form: Frappe's
+    has_value_changed calls that a change; the budget does not (live A/B)."""
+    with _build_requests() as made:
+        d = _saved_group(changed=BUDGET_POLICY_FIELDS)
+        d.get_doc_before_save = lambda: type("B", (), {"get": lambda self, f: None})()
+        for f in BUDGET_POLICY_FIELDS:
+            setattr(d, f, "")
+        d._request_budget_rebuild("on_update")
+    assert made == []

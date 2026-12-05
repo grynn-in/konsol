@@ -31,7 +31,10 @@ every month as the actual rates arrive):
   marks every approved Cycle stale. Each link's percentage (2 places),
   method, effective and end dates, acquisition and disposal markers, and
   supersession are hashed. Acquisition
-  and disposal prices are not hashed: a budget does not consume them.
+  and disposal prices are not hashed: a budget does not consume them;
+- the group roots' budget policy (konsol#552 K6, Q6 a, 5 Dec 2026):
+  budget_exit_treatment, partial_period_treatment, exit_gain_loss_account,
+  disposal_gain_loss_account and nci_account.
 
 Each row's text is hashed with its kind, and the hashes are summed mod
 2**256 (never XORed: two equal hashes would cancel), so the result is
@@ -51,8 +54,9 @@ from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 #: different fingerprint, never as a match.
 #: v2: ownership links (konsol#552). v3: the Constant Rate Sheet replaces the
 #: per-Cycle Rate Set and its rates (konsol#592 D2); every v2 stamp reads
-#: as stale until the Cycle is re-approved.
-VERSION = "v3"
+#: as stale until the Cycle is re-approved. v4: the group root's budget
+#: policy (konsol#552 K6, Q6 a, 5 Dec 2026); every v3 stamp reads as stale.
+VERSION = "v4"
 _MOD = 2 ** 256
 _SEP = "\x1f"
 
@@ -74,6 +78,36 @@ OWNERSHIP_GRAIN = ("consolidation_group", "data_area_id", "owner_group", "owner_
                    "is_first_acquisition", "is_disposal", "disposal_date", "supersedes",
                    "superseded_end_date")
 OWNERSHIP_VALUES = (("ownership_pct", 2),)
+#: The group root's policy (konsol#552 K6): the fields a budget's treatment of
+#: an exit reads. No other group field is hashed. The same list as
+#: ConsolidationGroup.BUDGET_POLICY_FIELDS (a test pins that they agree).
+POLICY_FIELDS = ("budget_exit_treatment", "partial_period_treatment", "exit_gain_loss_account",
+                 "disposal_gain_loss_account", "nci_account")
+POLICY_GRAIN = ("consolidation_group",) + POLICY_FIELDS
+#: The DocType labels of POLICY_FIELDS, for messages that name what is read.
+POLICY_LABELS = {"budget_exit_treatment": "budget exit treatment",
+                 "partial_period_treatment": "partial period treatment",
+                 "exit_gain_loss_account": "exit gain/loss account",
+                 "disposal_gain_loss_account": "disposal gain/loss account",
+                 "nci_account": "non-controlling interest account"}
+
+
+def policy_field_list():
+    """The policy fields by label, generated from POLICY_FIELDS: "a, b and c"."""
+    labels = [POLICY_LABELS[f] for f in POLICY_FIELDS]
+    return ", ".join(labels[:-1]) + " and " + labels[-1]
+
+
+def is_policy_root(row):
+    """The one rule for which Consolidation Group rows carry policy: a blank
+    data_area_id, whatever is_group says (dbt reads consolidation_groups so)."""
+    return not row.get("data_area_id")
+
+
+def has_policy(row):
+    """True when at least one policy field is non-blank. An all-blank row
+    contributes nothing to dbt, so it contributes nothing here."""
+    return any(row.get(f) not in (None, "") for f in POLICY_FIELDS)
 
 
 def _number(value, places, kind, row, field):
@@ -118,8 +152,8 @@ def _each(kind, rows, grain, values):
 
 
 def input_fingerprint(rate_sheets, annual_inputs, entry_lines, weights, historical_rates,
-                      ownership_links, dimensions=()):
-    """The fingerprint of a Cycle's approved inputs: "v3:<64 hex>" (VERSION).
+                      ownership_links, dimensions=(), group_policy=()):
+    """The fingerprint of a Cycle's approved inputs: "v4:<64 hex>" (VERSION).
 
     ``rate_sheets`` are the approved Constant sheets of the Cycle's year, each
     ``{"name", "supersedes", "rows": [{from_currency, to_currency, rate,
@@ -130,6 +164,11 @@ def input_fingerprint(rate_sheets, annual_inputs, entry_lines, weights, historic
     part of both budget grains; a dim_* key on a row that is not declared is
     not read. ``ownership_links`` are the site's approved links, every one
     hashed (konsol#552: a holding without budget rows can exit too).
+    ``group_policy`` are the group roots, ``{"consolidation_group",
+    "budget_exit_treatment", "partial_period_treatment",
+    "exit_gain_loss_account", "disposal_gain_loss_account", "nci_account"}``
+    each (konsol#552 K6): a change to the policy
+    reads an Approved Budget as stale. Any other key on a root is not read.
     ``weights`` may hold every profile: only the profiles the
     annual rows name are hashed.
     """
@@ -151,5 +190,7 @@ def input_fingerprint(rate_sheets, annual_inputs, entry_lines, weights, historic
     for h in _each("historical", historical_rates, HISTORICAL_GRAIN, HISTORICAL_VALUES):
         total += h
     for h in _each("ownership", ownership_links, OWNERSHIP_GRAIN, OWNERSHIP_VALUES):
+        total += h
+    for h in _each("group_policy", [r for r in (group_policy or ()) if has_policy(r)], POLICY_GRAIN, ()):
         total += h
     return "%s:%064x" % (VERSION, total % _MOD)

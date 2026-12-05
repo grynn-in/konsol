@@ -53,7 +53,7 @@ def test_options_and_field_lists_are_the_design_s():
         "bargain_purchase_gain_account", "disposal_gain_loss_account", "disposal_proceeds_account",
         "goodwill_amortisation_expense_account", "acquisition_costs_account", "exit_gain_loss_account")
     assert M.LABELS["goodwill_method"] == "NCI Measurement"
-    assert set(M.LABELS) == set(M.POLICY_FIELDS) | set(M.ACCOUNT_FIELDS)
+    assert set(M.LABELS) == set(M.POLICY_FIELDS) | set(M.ACCOUNT_FIELDS) | {"budget_exit_treatment"}
 
 
 def test_the_settlement_account_is_labelled_for_all_deal_cash():
@@ -296,3 +296,43 @@ def test_an_undeclared_exit_account_is_reported_by_label():
     assert len(problems) == 1 and "Exit Gain/Loss Account" in problems[0]
     assert M.account_problems(dict(IFRS_PARTIAL, exit_gain_loss_account="7900"),
                               ["exit_gain_loss_account"], lambda a: True) == []
+
+
+def test_budget_exit_treatment_values_and_label():
+    """konsol#552 step 1: the field is declared on the root but is not a deal-time requirement."""
+    assert M.BUDGET_EXIT_TREATMENTS == ("Follow ownership", "As approved, scope line")
+    assert M.LABELS["budget_exit_treatment"] == "Budget Exit Treatment"
+    assert "budget_exit_treatment" not in M._OPTIONS
+    assert "budget_exit_treatment" not in M._REQUIRED_WITH_DEALS
+
+
+def test_a_blank_budget_exit_treatment_is_allowed_even_with_deals():
+    """The build checks it, not save, so a blank value raises no save problem."""
+    for blank in (None, "", "   "):
+        assert M.budget_exit_problems({"budget_exit_treatment": blank}) == []
+    assert M.budget_exit_problems({}) == []
+    assert M.policy_problems(dict(IFRS_PARTIAL, budget_exit_treatment=None), has_deals=True) == []
+
+
+def test_follow_ownership_passes():
+    assert M.budget_exit_problems({"budget_exit_treatment": "Follow ownership"}) == []
+
+
+def test_as_approved_scope_line_is_not_built_yet():
+    assert M.budget_exit_problems({"budget_exit_treatment": "As approved, scope line"}) == [
+        'Consolidation Policy: Budget Exit Treatment "As approved, scope line" is not built yet '
+        '(konsol#552 step 2); choose Follow ownership.']
+
+
+def test_an_unknown_budget_exit_treatment_names_the_value_and_the_allowed_ones():
+    assert M.budget_exit_problems({"budget_exit_treatment": "Pro-rate"}) == [
+        'Consolidation Policy: Budget Exit Treatment "Pro-rate" is not one of '
+        '"Follow ownership", "As approved, scope line".']
+
+
+def test_budget_exit_problems_accepts_an_object_with_attributes():
+    class Doc:
+        budget_exit_treatment = "As approved, scope line"
+
+    assert len(M.budget_exit_problems(Doc())) == 1
+    assert M.budget_exit_problems(object()) == []

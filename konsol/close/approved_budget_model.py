@@ -66,6 +66,9 @@ _INPUTS_CHANGED_WHY = ("names Budget Cycle {cycle}, whose inputs have changed si
 _NO_FINGERPRINT_WHY = ("carries no input fingerprint, so the figures it approved cannot be checked against "
                        "Budget Cycle {cycle} and none are shown. Cancel the declaration and amend it, so that "
                        "Approve stamps the Cycle's fingerprint.")
+_RECIPE_WHY = ("names Budget Cycle {cycle}, which was approved under an earlier fingerprint recipe, so its "
+               "inputs cannot be compared and none of the figures are shown. Review the Cycle; to approve it "
+               "under the current recipe, cancel and amend the Cycle and the declaration.")
 
 
 def sentence(state, **context):
@@ -166,7 +169,7 @@ def budget_state(group, fiscal_year, declaration, cycle, fingerprint, layer_rows
         why = _NO_FINGERPRINT_WHY.format(**ctx)
         return {"state": INPUTS_CHANGED, "message": sentence(INPUTS_CHANGED, inputs_why=why, **ctx), "layers": None}
     if fingerprint.get("matches") is not True or (stored and stamped != stored):
-        why = _INPUTS_CHANGED_WHY.format(**ctx)
+        why = (_RECIPE_WHY if fingerprint.get("reason") == "recipe" else _INPUTS_CHANGED_WHY).format(**ctx)
         return {"state": INPUTS_CHANGED, "message": sentence(INPUTS_CHANGED, inputs_why=why, **ctx), "layers": None}
 
     layers = layers_for(declaration, layer_rows)

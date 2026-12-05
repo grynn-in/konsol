@@ -2809,3 +2809,7 @@ def test_cta_drill_queries_fetch_every_row_on_the_cta_account():
     constants = _sql_constants()
     for name in ("_DRILL_SQL_WITH_CTA", "_BUDGET_DRILL_SQL_WITH_CTA"):
         assert "main_account = 'CTA'" in constants[name], name
+
+
+def test_budget_unbalanced_drill_query_fetches_every_row_on_the_plug_account():
+    assert "main_account = 'UNBALANCED'" in _sql_constants()["_BUDGET_UNBALANCED_SQL"]

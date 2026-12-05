@@ -141,6 +141,13 @@ def _tables():
              "owner_data_area_id": "", "ownership_pct": 10, "consolidation_method": "full",
              "effective_date": date(2026, 1, 1), "end_date": date(9999, 12, 31), "docstatus": 0},
         ],
+        "Consolidation Group": [
+            {"name": "CG-ZZGRP-", "consolidation_group": "ZZGRP", "data_area_id": "", "is_group": 1,
+             "budget_exit_treatment": "Follow ownership", "partial_period_treatment": "Pro-rate by days",
+             "exit_gain_loss_account": "8100", "entity_name": "ZZ Group"},
+            {"name": "CG-ZZGRP-ZZNL", "consolidation_group": "ZZGRP", "data_area_id": "ZZNL", "is_group": 0,
+             "budget_exit_treatment": "", "partial_period_treatment": "", "exit_gain_loss_account": ""},
+        ],
         "Historical Equity Rate": [
             {"consolidation_group": "ZZGRP", "data_area_id": "ZZNL", "main_account": "3000",
              "rate_date": date(2024, 1, 1), "to_currency": "USD", "historical_rate": "1.05",
@@ -211,7 +218,7 @@ def env(monkeypatch):
     frappe.flags = types.SimpleNamespace(in_install=False, in_import=False, in_migrate=False, in_patch=False)
     frappe.db = types.SimpleNamespace(after_commit=types.SimpleNamespace(_functions=queue, add=queue.append),
                                       count=lambda *a, **k: 0, exists=lambda dt, name: False,
-                                      get_values=get_values)
+                                      get_values=get_values, has_column=lambda dt, col: True)
     frappe.get_all = get_all
     frappe.get_meta = lambda dt: types.SimpleNamespace(fields=[])
     frappe.has_permission = lambda doctype, ptype="read", doc=None, **k: allowed[0]
@@ -441,3 +448,65 @@ def test_an_ownership_exit_recorded_after_approve_is_a_mismatch(env):
     doc.before_submit()
     env.tables["Ownership Period"][0]["end_date"] = date(2027, 3, 31)   # ZZNL exits
     assert env.reader.check_input_fingerprint(CYCLE)["matches"] is False
+
+
+# ---- the group root's budget policy (konsol#552 K6, 5 Dec 2026, Q6 a) -----------------
+
+def test_the_reader_takes_the_policy_of_every_group_node_without_an_entity(env):
+    inputs = env.reader.read_inputs(env.cycle())
+    assert [r["consolidation_group"] for r in inputs["group_policy"]] == ["ZZGRP"], "the root, not the entity node"
+    assert set(inputs["group_policy"][0]) == {"consolidation_group", "budget_exit_treatment",
+                                              "partial_period_treatment", "exit_gain_loss_account",
+                                              "disposal_gain_loss_account", "nci_account"}
+
+
+def test_the_reader_skips_blank_policy_roots_and_takes_a_non_group_blank_entity_row(env):
+    rows = env.tables["Consolidation Group"]
+    rows.append({"name": "CG-ZZSUB-", "consolidation_group": "ZZSUB", "data_area_id": "", "is_group": 1})
+    rows.append({"name": "CG-ZZNG-", "consolidation_group": "ZZNG", "data_area_id": "", "is_group": 0,
+                 "nci_account": "3500"})
+    got = [r["consolidation_group"] for r in env.reader.read_inputs(env.cycle())["group_policy"]]
+    assert got == ["ZZGRP", "ZZNG"], "blank ZZSUB adds nothing; a blank-entity row counts whatever is_group says"
+
+
+def test_a_missing_budget_exit_column_reads_as_blank(env, monkeypatch):
+    # konsol#552 K6: the field is added to the DocType by another task; until it lands the column is absent.
+    monkeypatch.setattr(sys.modules["frappe"].db, "has_column", lambda dt, col: col != "budget_exit_treatment")
+    for r in env.tables["Consolidation Group"]:
+        r.pop("budget_exit_treatment")
+    root = env.reader.read_inputs(env.cycle())["group_policy"][0]
+    assert root["budget_exit_treatment"] == ""
+
+
+@pytest.mark.parametrize("field,new", [("budget_exit_treatment", "As approved"),
+                                       ("partial_period_treatment", "Whole period"),
+                                       ("exit_gain_loss_account", "8200"),
+                                       ("disposal_gain_loss_account", "8400"),
+                                       ("nci_account", "3600")])
+def test_a_policy_change_after_approve_is_a_mismatch_that_names_the_policy(env, field, new):
+    doc = env.cycle()
+    doc.before_submit()
+    assert env.reader.check_input_fingerprint(CYCLE)["matches"] is True
+    env.tables["Consolidation Group"][0][field] = new
+    out = env.reader.check_input_fingerprint(CYCLE)
+    assert out["matches"] is False
+    for named in ("budget exit treatment", "partial period treatment", "exit gain/loss account"):
+        assert named in out["message"], named
+
+
+def test_an_unrelated_group_field_after_approve_is_still_a_match(env):
+    env.cycle().before_submit()
+    env.tables["Consolidation Group"][0]["entity_name"] = "Renamed"
+    assert env.reader.check_input_fingerprint(CYCLE)["matches"] is True
+
+
+@pytest.mark.parametrize("old", ["v2", "v3"])
+def test_an_older_recipe_stamp_reads_stale_with_the_recipe_as_the_reason(env, old):
+    doc = env.cycle()
+    doc.before_submit()
+    env.tables["Budget Cycle"][0]["input_fingerprint"] = old + ":" + doc.input_fingerprint.split(":", 1)[1]
+    doc.input_fingerprint = env.tables["Budget Cycle"][0]["input_fingerprint"]
+    out = env.reader.check_input_fingerprint(CYCLE)
+    assert out["matches"] is False
+    assert out["reason"] == "recipe"
+    assert old in out["message"] and "re-approved" in out["message"] and "budget exit treatment" in out["message"]
