@@ -52,9 +52,11 @@ DESK_LABELS = os.path.join(APP_DIR, "desk_labels.py")
 HANDBOOK = os.path.join(APP_DIR, "handbook_pages", "cost-allocation.md")
 
 NAME = "Cost Allocation Result"
-#: Entity Accountant has no permission on Cost Allocation Run, so it cannot
-#: run a report on it (test_report_roles_can_report.py); the three EPM roles can.
-ROLES = {"EPM Admin", "EPM Analyst", "EPM User"}
+#: The three EPM roles, and Entity Accountant (konsol#269, Deepak Pai, 5 Dec
+#: 2026): it reads and reports Cost Allocation Run, scoped to its own entities
+#: (test_cost_allocation_run_entity_scope.py), so it can open the report on
+#: their runs (test_report_roles_can_report.py).
+ROLES = {"EPM Admin", "EPM Analyst", "EPM User", "Entity Accountant"}
 VIEWS = ("By Department", "By Account", "Lines", "Absorption")
 
 LINES = "epm_gold.gold_cost_allocation"
