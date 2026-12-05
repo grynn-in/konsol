@@ -26,6 +26,7 @@ world of test_cost_allocation_run.py. The patch runs against a recording stub.
 """
 import importlib.util
 import os
+import re
 import sys
 import types
 
@@ -72,7 +73,7 @@ def test_model_names_an_intercompany_allocation_account():
 def test_model_lists_every_problem_in_pool_order_then_the_allocation_account():
     from konsol import cost_allocation_model as m
     errs = m.intercompany_account_errors({"7000": ["7000"], "6000": ["6010"]}, allocation_account="6999")
-    assert [e.split(" ")[3] for e in errs] == ["7000", "6000", "6999"]
+    assert [re.search(r"\b\d{4}\b", e).group() for e in errs] == ["7000", "6000", "6999"]
     assert m.intercompany_account_errors({}) == []
 
 

@@ -31,6 +31,14 @@ Switching a driver's Source asks before it removes the rows entered for the old 
 
 In the worked example below, Headcount could be a Fixed Weights driver: HR 2, Sales 5, Ops 3, each Effective From the first day of the fiscal year. Compute gives the same shares in every period and scenario until you add a new window. If IT's cost should instead follow each division's revenue, make a driver with Source Account Set, the revenue accounts, and Value Sign Reversed: a department that booked 500 of revenue counts 500, not −500.
 
+## Intercompany accounts
+
+An allocation may not move cost on an intercompany account: one with **Allow Intercompany** ticked in the group chart (Main Account). Consolidation eliminates intercompany balances, so allocated cost on such an account would be counted twice at group level, or show a cost the group does not have.
+
+- A rule set refuses to save a **Cost Pool Account** that is intercompany, or a heading with an intercompany account under it (a group includes its descendants), and an intercompany **Allocation Account**. The message names the account and what to change.
+- If an account becomes intercompany after the rule set was saved, approving a run refuses and names the run, the rule set and the account. Change the rule set, then compute the weights again.
+- An **Account Set** driver may read intercompany accounts. Its accounts are a statistic the pool is split by: nothing moves on them, and nothing of them reaches the allocated P&L. Whether intercompany revenue should drive a split is your policy.
+
 ## Methods
 
 - **Direct**: each sender gives its cost straight to the departments it serves. A sender may not receive, so service departments are never charged for each other.

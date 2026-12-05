@@ -144,6 +144,18 @@ def _descendants(account):
                           pluck="name", order_by="lft")
 
 
+def _intercompany_among(accounts):
+    """The named Main Accounts that declare allow_ic now, read FOR UPDATE: a
+    chart edit in flight must not slip past the approval (konsol#755)."""
+    names = sorted({a for a in accounts if a})
+    if not names:
+        return []
+    rows = frappe.db.sql(
+        "SELECT name FROM `tabMain Account` WHERE name IN %(names)s AND allow_ic = 1 "
+        "ORDER BY name FOR UPDATE", {"names": names}, as_dict=True)
+    return [r["name"] for r in rows]
+
+
 def _first_draft_state():
     """The active workflow's first state whose doc_status is 0, or None with no
     active workflow. A site may rename the states, so the name is read, not assumed."""
@@ -652,6 +664,7 @@ class CostAllocationRun(Document):
         self._refuse_stale_statistics(_rows(weights))
         self._refuse_stale_driver_values(_rows(weights))
         self._refuse_stale_rates(_rows(weights))
+        self._refuse_intercompany_accounts()
         # RF11: the hourly check compares staging with this count, SQL only.
         # before_submit runs before docstatus 1 is saved: not an update-after-submit.
         self.coefficient_row_count = len(self._refuse_unbuildable_coefficients(_rows(weights)))
@@ -874,6 +887,28 @@ class CostAllocationRun(Document):
             frappe.throw(
                 f"{_PREFIX}the rule set's bases or rates changed after the weights were computed: "
                 + "; ".join(stale) + ". Recompute the weights.")
+
+    def _refuse_intercompany_accounts(self):
+        """konsol#755: the rule set refused an intercompany pool or allocation
+        account at its save; an account that became intercompany since (Allow
+        Intercompany ticked on the chart) is caught here, at the approval. The
+        snapshotted pool accounts (already expanded to leaves) and the
+        allocation account are re-read FOR UPDATE; the refusal names the run,
+        the rule set and every account. The driver accounts are not checked:
+        an Account Set driver reads them as a statistic, nothing moves on them."""
+        rows = _rows(self.get("accounts"))
+        allocation = self.get("allocation_account") or None
+        ic = set(_intercompany_among([r.get("main_account") for r in rows] + [allocation]))
+        if not ic:
+            return
+        pool = {}
+        for r in rows:
+            if r.get("main_account") in ic:
+                pool.setdefault(r.get("declared_account") or r["main_account"], []).append(r["main_account"])
+        errors = model.intercompany_account_errors(pool, allocation if allocation in ic else None)
+        frappe.throw(
+            f"{_PREFIX}{self.name}: rule set {self.rule_set} names an account that is now "
+            "intercompany. " + " ".join(errors) + " Change the rule set, then recompute the weights.")
 
     def _refuse_unbuildable_coefficients(self, weights):
         """Build the coefficient rows now, so an invalid run is refused at submit
