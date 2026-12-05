@@ -291,5 +291,36 @@
   "reroute_measure": "",
   "reroute_table": "",
   "reroute_column": ""
+ },
+ {
+  "doctype": "Dataset",
+  "name": "allocated_pnl",
+  "fact_name": "allocated_pnl",
+  "label": "Allocated P&L (Entity Currency)",
+  "source_type": "Budget",
+  "clickhouse_table": "epm_gold.gold_cost_allocation_pnl_fact",
+  "dbt_model": "gold_cost_allocation_pnl_fact",
+  "scenario_key": "allocated_pnl",
+  "has_scenario_id": 1,
+  "has_layer": 0,
+  "status": "Published",
+  "generates_source": 0,
+  "grain": "One row per scenario x entity x fiscal_period x main_account x allocation dimension x member, entity currency, for every slice an approved Cost Allocation Run touched: booked_amount (the trial balance), allocated_amount (the runs' lines) and after_amount = booked + allocated. The member sits in a column named after the site's budget dimension and is NULL on every other dimension's column, so a read names the dimension it wants. Declare that dimension on this Dataset and mark it required: a read naming none is then refused instead of adding the departments together (konsol#269 option E, stage C)",
+  "default_measure": "after_amount",
+  "fact_measures": [
+   {
+    "measure": "booked_amount"
+   },
+   {
+    "measure": "allocated_amount"
+   },
+   {
+    "measure": "after_amount"
+   }
+  ],
+  "fact_dimensions": [],
+  "reroute_measure": "",
+  "reroute_table": "",
+  "reroute_column": ""
  }
 ]

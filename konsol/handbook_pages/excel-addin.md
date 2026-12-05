@@ -39,7 +39,7 @@ Open the add-in's pane (the **Konsolidat** button on the Home ribbon) and sign i
 
 For example, `=K.EPM("E1",2026,3,"4000","","","region=EU")`.
 
-`scenario` is a word that picks what to read: `actuals` (the default), `budget`, `forecast`, `latest_estimate`, `variance`, `consolidated`, `consolidated_budget`, `forecast_accuracy`, `forecast_accuracy_group` or `cashflow`. The planning words, and which forecast round they read, are explained on the Forecast rounds page. The accuracy words have no error % measure: compute it in the sheet as `forecast_error / ABS(actual_amount)`. The Forecast Accuracy report shows it per row.
+`scenario` is a word that picks what to read: `actuals` (the default), `budget`, `forecast`, `latest_estimate`, `variance`, `consolidated`, `consolidated_budget`, `forecast_accuracy`, `forecast_accuracy_group`, `allocated_pnl` or `cashflow`. The planning words, and which forecast round they read, are explained on the Forecast rounds page. The accuracy words have no error % measure: compute it in the sheet as `forecast_error / ABS(actual_amount)`. The Forecast Accuracy report shows it per row.
 
 An actuals read of a period with no trial balance shows `#N/A` with the message "No trial balance for …". A loaded period where the account has no balance shows 0. A range such as Q1 reads if at least one of its periods is loaded. A malformed argument shows `#VALUE!` with the reason.
 
@@ -79,6 +79,21 @@ With `scenario` set to `consolidated`, `measure` picks one of three readings. Le
 A read of the whole year (`FY`) gives the last Regular period's value for `period_end_amount` and `ytd_amount`: P12, or P13 in a 13-period year. It does not add the periods together. `consolidated_amount` over `FY` is the sum of the movements.
 
 After the year-end close, a P&L account's `period_end_amount` at the Closing period is 0, or a figure too small to show (a rounding residue below a millionth). A period after the group's last consolidated period also reads 0, not an error (konsol#632 tracks refusing it).
+
+## Allocated P&L in Excel
+
+With `scenario` set to `allocated_pnl`, a cell reads a department's profit and loss after allocation: the same numbers as the Allocated Profit and Loss report, in entity currency, for the entity, year, period and account the formula names. Three measures: `booked_amount` is the trial balance, `allocated_amount` is what the approved runs moved onto or off the account, and `after_amount` (the default) is their sum.
+
+The read needs to know which department, so the site declares its allocation dimension once, before the first formula: open the `allocated_pnl` Dataset in the Desk, add the dimension the runs allocate on (`department`, say) under Dimensions and tick **Required**, which makes it a required dimension of every read. A formula then gives that dimension a value:
+
+```
+=K.EPM("E1", 2026, 3, "6000", "", "allocated_pnl", "department=Sales")
+=K.EPM("E1", 2026, "FY", "6000", "allocated_amount", "allocated_pnl", "department=IT")
+```
+
+A formula that leaves a required dimension out is refused, with a message naming the Dataset and the dimension; without the rule it would add every department together and look like a number. A blank value counts as not given, so the Unassigned member (rows with no value on the dimension) is read in the report, not in Excel.
+
+The account is one main account, and there is no hierarchy-node read for this word. For a department's whole profit after allocation, sum the cells over its profit-and-loss accounts; the report's "Profit after allocation" row is minus that sum, so profit reads positive. `scenarioId` names the scenario the runs were built on (the actuals scenario, normally). The fact keeps one set of rows per scenario, so a formula that leaves `scenarioId` blank is refused rather than adding the scenarios together.
 
 ## Reports
 

@@ -79,3 +79,4 @@ konsol.patches.set_cost_allocation_driver_source
 konsol.patches.retire_home_number_cards
 konsol.patches.set_cost_allocation_rule_basis
 konsol.patches.add_consolidated_balance_measures
+konsol.patches.add_allocated_pnl_dataset

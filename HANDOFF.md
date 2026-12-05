@@ -4,6 +4,20 @@ _Written 12 September 2026, refreshed that night, on 13 September, again for the
 
 ## Pick up here
 
+**Update (5 Dec 2026): allocation reporting, option E stages A–C merged: the allocated cost can now be seen** (konsol#269). Option E is Deepak Pai's (2 Dec 2026): a run report, then an allocated P&L, then an Excel measure, then a group view. D-only and A-only were rejected. Every stage passed a live test on the local test site, and both local stacks run konsol 37897bc4 with konsolidat 25ff2f3a.
+- **A: Cost Allocation Result** (konsol#630, 9e36302a). A Desk report on one approved run, opened with the run's View Result button, with four views: By Department, By Account, Lines and Absorption. Booked + Sent + Received = After, and the Total row shows conservation. A run of an entity outside the reader's scope is refused without naming the entity.
+- **B: Allocated P&L** (konsolidat#410, cf28e491; konsol#653, 68300254).
+  - `gold_cost_allocation_pnl` has one row per scenario, entity, year, period, dimension, member and account, with booked, allocated and after amounts and the runs that touched the row. Every period the scenario TB holds for the year is included, so a year-to-date total never drops a period that had no run. Tests check conservation and the match with the lines, each with a planted fixture.
+  - The "Allocated Profit and Loss" report shows member → account, with a profit-after-allocation line per member. Year to date names the periods that have no run.
+  - A guard test now requires every report's scrubbed name to equal its folder name: the first name, "Allocated P&L", could not be loaded.
+- **C: Excel** (konsolidat#411, 25ff2f3a; konsol#656, 37897bc4). Option A was taken under the standing HMD rule, not as Deepak Pai's own pick (#269, 5 Dec 2026).
+  - The view `gold_cost_allocation_pnl_fact` has one column per budget dimension and the amount columns `booked_amount`, `allocated_amount` and `after_amount`. The Dataset `allocated_pnl` has those three Measures.
+  - A Dataset Dimension marked **Required** is now enforced on every K.EPM read. Before this, the flag was stored but nothing checked it.
+  - A read that names no scenarioId, on a Dataset that holds several scenarios and resolves none, is refused rather than adding the scenarios together.
+  - To use it, a site adds its allocation dimension to `allocated_pnl` and ticks Required.
+- **Merge order:** each pair needs the konsolidat PR merged first, and its state must show MERGED before the konsol PR is merged: `gh pr merge` can exit 0 on a conflict.
+- **Open:** #657, hierarchy-node reads of the allocated P&L (needs a rollup table); #658, a Dataset's JSON mirror is not cleared when its last Dimension or Measure row is removed; #628, regenerate tags for missing models. Next is the group view; its prerequisites are a currency on the allocation lines, the department dimension at group level (#245), and refusing an intercompany pool account. Deployment to the remote example sites is not recorded here.
+
 **Update (2 Dec 2026): budget & forecast round, the Excel add-in report templates and IC rounding merged; all three example sites on the same commits.** Decisions are Deepak Pai's, 27 Nov 2026 ("I like all your recommendations from 1-7", then per item as noted).
 - **Excel add-in: per-site manifest and a Server field** (konsol#605; konsol#618, 940447a3; docs konsolidat#400). Both options, Deepak Pai: "cant we do both 2A and 2B".
   - Each site serves its own manifest from its `host_name`. A site without an https `host_name` refuses the download (409) and says how to set it.
