@@ -521,6 +521,8 @@ def _hierarchy_measure(scenario, measure):
     from konsol.hierarchy_query import _normalize_scenario
 
     scenario = _normalize_scenario(scenario)
+    if measure in _RENAMED_MEASURES:
+        return "", _renamed_measure_error(measure)
     measure = measure or default_measure_for_scenario(scenario)
     if not measure:
         return "", (
@@ -728,6 +730,12 @@ def _apply_budget_dimensions(data, dims):
 _RENAMED_MEASURES = {"ytd_net_amount": "cumulative_balance"}
 
 
+def _renamed_measure_error(measure):
+    """The one refusal for a renamed measure, for the flat and hierarchy reads."""
+    new = _RENAMED_MEASURES[measure]
+    return f"Measure '{measure}' was renamed '{new}'. Name '{new}' in the formula; there is no alias."
+
+
 def _resolve_and_validate(fact_name, scenario, measure, dim_names):
     """Resolve the fact, validate measure (Published registry ∩ fact) and
     dimensions (must be allowed by the fact, and every one the fact marks
@@ -756,11 +764,7 @@ def _resolve_and_validate(fact_name, scenario, measure, dim_names):
             f"must name one. Its measures are: {', '.join(sorted(valid_measures))}"
         )
     if measure not in valid_measures and measure in _RENAMED_MEASURES:
-        new = _RENAMED_MEASURES[measure]
-        return None, (
-            f"Measure '{measure}' was renamed '{new}'. Name '{new}' in the "
-            f"formula; there is no alias."
-        )
+        return None, _renamed_measure_error(measure)
     if measure not in valid_measures:
         return None, (
             f"Invalid measure '{measure}' for fact '{fact.fact_name}'. "
