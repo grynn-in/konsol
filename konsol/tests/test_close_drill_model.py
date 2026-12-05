@@ -598,3 +598,9 @@ def test_ownership_exit_on_a_chart_account_carries_the_layer_key():
     line = _statement_line(rows, "4")
     result = M.drill(rows, [], _accounts(), "4", _KEYS, _declared(), None, line, minor_unit=2)
     assert [r["layer"] for r in result["rows"]] == ["ownership_exit"]
+
+
+def test_nci_layer_row_is_keyed():
+    # konsol#654: an NCI attribution row now drills under the CTA heading;
+    # its layer key is the adjustment type, not the label text.
+    assert M._LAYER_KEY_BY_LABEL["Non-controlling interests"] == "nci_attribution"
