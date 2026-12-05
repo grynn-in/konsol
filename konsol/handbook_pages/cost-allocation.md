@@ -152,6 +152,25 @@ The same numbers reach a workbook through the Excel add-in's `=K.EPM` with the s
 
 For the worked example that cell reads 875: Sales' share of IT and HR. A formula that leaves the required dimension out is refused, with a message naming the Dataset and the dimension; it is never the departments added together. The Excel add-in page has the details.
 
+## The group view
+
+The **Group Allocated Profit and Loss** report (under **Planning → Allocation**) shows each department's profit and loss after allocation across a consolidation group, in the group's currency. Choose the Consolidation Group, the actual scenario, the year and the period. The tree is the same as the entity report's: a department row with its sums, one row per account with Booked, Allocated and After, a **Profit after allocation** row per department, and a Total.
+
+Each entity's allocated P&L is translated at the rate, and carried at the share, that the consolidated trial balance already applies to that entity and period. Nothing is recomputed: the rate is the one the consolidated trial balance used for the account (the chart's declared method decides it: Average for a P&L account, Closing for one declared at closing), the share is 100% for a subsidiary consolidated in full and the operator's share for a joint operation (proportional). An entity held at equity, one with method none, a period outside the ownership window and an entity in no group are excluded, as they are from the consolidated trial balance: the message names each of them with the reason, under **Not in this view**, so the figure is never read as the whole group when it is not. The entities the figure holds are listed too, each with its method, share and rate. The statutory consolidation is untouched; this is a management view beside it.
+
+An example in a group that presents in USD. Entity E1 books in EUR and is consolidated in full; the consolidated trial balance translates its P&L at an Average rate of 1.1. Entity E2 books in USD and is a joint operation at 50%. In E1, IT's 1,000 of cost goes to Sales; in E2, IT's 400 goes to Ops.
+
+| department | E1 (EUR, full, at 1.1) | E2 (USD, 50%) | group (USD) |
+|---|---|---|---|
+| IT, before | 1,000 → 1,100 | 400 → 200 | 1,300 |
+| IT, after | 0 | 0 | 0 |
+| Sales, received | 600 → 660 | — | 660 |
+| Ops, received | — | 400 → 200 | 200 |
+
+The group total is unchanged by the allocation: the translated lines of each entity still net to zero, because every account of a run translates at one rate. A run whose allocation account the chart declares at another rate than its pool accounts breaks that, and the warehouse's check names the slice and both rates rather than hiding the difference.
+
+The same numbers reach Excel through `=K.EPM` with the scenario word `allocated_group_pnl`: the entity argument is the Consolidation Group code, and the dimension is declared on the `allocated_group_pnl` Dataset and marked Required, as for `allocated_pnl`. Budget and forecast allocations are not in the group view yet; the warehouse lists them by name as not translated.
+
 ## A reciprocal example
 
 Same entity. IT and HR serve each other, and both serve Sales and Ops. Rule set: Reciprocal. IT sends its cost by **IT Tickets**. HR sends its cost by **Headcount**.

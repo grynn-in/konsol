@@ -39,7 +39,7 @@ Open the add-in's pane (the **Konsolidat** button on the Home ribbon) and sign i
 
 For example, `=K.EPM("E1",2026,3,"4000","","","region=EU")`.
 
-`scenario` is a word that picks what to read: `actuals` (the default), `budget`, `forecast`, `latest_estimate`, `variance`, `consolidated`, `consolidated_budget`, `forecast_accuracy`, `forecast_accuracy_group`, `allocated_pnl` or `cashflow`. The planning words, and which forecast round they read, are explained on the Forecast rounds page. The accuracy words have no error % measure: compute it in the sheet as `forecast_error / ABS(actual_amount)`. The Forecast Accuracy report shows it per row.
+`scenario` is a word that picks what to read: `actuals` (the default), `budget`, `forecast`, `latest_estimate`, `variance`, `consolidated`, `consolidated_budget`, `forecast_accuracy`, `forecast_accuracy_group`, `allocated_pnl`, `allocated_group_pnl` or `cashflow`. The planning words, and which forecast round they read, are explained on the Forecast rounds page. The accuracy words have no error % measure: compute it in the sheet as `forecast_error / ABS(actual_amount)`. The Forecast Accuracy report shows it per row.
 
 An actuals read of a period with no trial balance shows `#N/A` with the message "No trial balance for …". A loaded period where the account has no balance shows 0. A range such as Q1 reads if at least one of its periods is loaded. A malformed argument shows `#VALUE!` with the reason.
 
@@ -95,6 +95,12 @@ The read needs to know which department, so the site declares its allocation dim
 A formula that leaves a required dimension out is refused, with a message naming the Dataset and the dimension; without the rule it would add every department together and look like a number. A blank value counts as not given, so the Unassigned member (rows with no value on the dimension) is read in the report, not in Excel.
 
 The account is one main account, and there is no hierarchy-node read for this word. For a department's whole profit after allocation, sum the cells over its profit-and-loss accounts; the report's "Profit after allocation" row is minus that sum, so profit reads positive. `scenarioId` names the scenario the runs were built on (the actuals scenario, normally). The fact keeps one set of rows per scenario, so a formula that leaves `scenarioId` blank is refused rather than adding the scenarios together.
+
+With `scenario` set to `allocated_group_pnl`, the cell reads the same department's figure for a whole consolidation group, in the group's currency: each entity's allocated P&L translated at the rate, and carried at the share, that the consolidated trial balance applies to it (the Group Allocated Profit and Loss report shows the same numbers and names the entities in and out of the view). The entity argument is the Consolidation Group code, as for `forecast_accuracy_group`; an entity code there is refused by name. The same three measures apply, and the dimension is declared on the `allocated_group_pnl` Dataset and marked **Required** in the same way:
+
+```
+=K.EPM("GROUP", 2026, 3, "6000", "", "allocated_group_pnl", "department=Sales")
+```
 
 ## Reports
 

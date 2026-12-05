@@ -101,11 +101,31 @@ def test_the_group_model_is_a_build_model_in_the_allocation_domain():
 # ── the read path: the entity slot is the group ──────────────────────────────
 
 def _api_module():
-    if "frappe" not in sys.modules:
-        sys.modules["frappe"] = types.ModuleType("frappe")
-    spec = importlib.util.spec_from_file_location("_host_api_agpnl", API_PY)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    """api.py on a stub frappe (the test_allocated_pnl_read pattern), restored after."""
+    fake = types.ModuleType("frappe")
+    fake.whitelist = lambda *a, **k: (lambda fn: fn)
+    fake.local = types.SimpleNamespace()
+    utils = types.ModuleType("frappe.utils")
+    utils.now_datetime = lambda: None
+    fake.utils = utils
+    stubs = {"frappe": fake, "frappe.utils": utils,
+             "konsol.clickhouse": types.SimpleNamespace(connection_url=lambda s: "", get_connection=lambda: {})}
+    saved = {k: sys.modules.get(k) for k in stubs}
+    before = set(sys.modules)
+    sys.modules.update(stubs)
+    try:
+        spec = importlib.util.spec_from_file_location("_host_api_agpnl", API_PY)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    finally:
+        for key in set(sys.modules) - before:
+            if key.split(".")[0] in ("frappe", "konsol"):
+                del sys.modules[key]
+        for k, m in saved.items():
+            if m is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = m
     return mod
 
 

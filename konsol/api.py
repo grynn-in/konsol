@@ -278,7 +278,13 @@ _PER_ROUND = {
 #: the group in the entity slot (as the consolidated reads are): an entity in
 #: two groups has a row in each group's currency, and read by entity the
 #: currencies added up (konsol#348 S6 KC1, gold_forecast_accuracy_group).
-_ENTITY_SLOT_COLUMN = {"epm_gold.gold_forecast_accuracy_group": "consolidation_group"}
+#: konsol#269 option E, final stage: the allocated P&L at group level is keyed
+#: the same way (one row set per group that consolidates the entity, in that
+#: group's currency), so its entity slot is the group too.
+_ENTITY_SLOT_COLUMN = {
+    "epm_gold.gold_forecast_accuracy_group": "consolidation_group",
+    "epm_gold.gold_cost_allocation_group_pnl": "consolidation_group",
+}
 
 #: Tables whose entity slot holds a Consolidation Group code: the two
 #: consolidated facts store the group in ``data_area_id``, and the accuracy

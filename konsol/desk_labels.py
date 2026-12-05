@@ -70,6 +70,7 @@ LABELS = {
     "Cost Allocation Run": "Runs",
     "Cost Allocation Result": "Cost Allocation Result",   # konsol#269 option E, stage A
     "Allocated Profit and Loss": "Allocated Profit and Loss",   # konsol#269 option E, stage B
+    "Group Allocated Profit and Loss": "Group Allocated Profit and Loss",   # konsol#269 option E, final stage
     # --- Structure: group ------------------------------------------------
     "Entity": "Entities",
     "Consolidation Group": "Consolidation Groups",
