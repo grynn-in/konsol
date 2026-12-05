@@ -60,18 +60,21 @@ ROWS = [
 MEASURES = dict(read_path_stub.DEFAULT_MEASURES, forecast_error="sum")
 
 
-def _fact(name, key, table, has_layer=0):
+def _fact(name, key, table, has_layer=0, has_scenario_id=1):
     return types.SimpleNamespace(
         fact_name=name, scenario_key=key, clickhouse_table=table,
-        has_scenario_id=1, has_layer=has_layer,
+        has_scenario_id=has_scenario_id, has_layer=has_layer,
         reroute_table=None, reroute_column=None, reroute_measure=None)
 
 
+# has_scenario_id as the shipped Datasets declare it: the actuals and the
+# consolidated facts hold one scenario and declare none (PR #656 review B2: a
+# Dataset that declares it and has no resolving rule is refused a blank id).
 FACTS = [
     _fact("budget_input", "budget", SPREAD, 1),
     _fact("latest_estimate", "latest_estimate", LE),
-    _fact("actuals", "actuals", TB),
-    _fact("consolidated", "consolidated", CONS),
+    _fact("actuals", "actuals", TB, has_scenario_id=0),
+    _fact("consolidated", "consolidated", CONS, has_scenario_id=0),
     _fact("consolidated_budget", "consolidated_budget", CB, 1),
     _fact("forecast_accuracy_group", "forecast_accuracy_group", ACC_GROUP),
     _fact("variance_analysis", "variance", "epm_gold.gold_variance_analysis"),

@@ -93,7 +93,7 @@ The read needs to know which department, so the site declares its allocation dim
 
 A formula that leaves a required dimension out is refused, with a message naming the Dataset and the dimension; without the rule it would add every department together and look like a number. A blank value counts as not given, so the Unassigned member (rows with no value on the dimension) is read in the report, not in Excel.
 
-The account is one main account, and there is no hierarchy-node read for this word. For a department's whole profit after allocation, sum the cells over its profit-and-loss accounts; the report's "Profit after allocation" row is minus that sum, so profit reads positive. `scenarioId` picks the scenario the runs were built on when the site has more than one; left blank, the cell reads every scenario of the fact, as an actuals read does.
+The account is one main account, and there is no hierarchy-node read for this word. For a department's whole profit after allocation, sum the cells over its profit-and-loss accounts; the report's "Profit after allocation" row is minus that sum, so profit reads positive. `scenarioId` names the scenario the runs were built on (the actuals scenario, normally). The fact keeps one set of rows per scenario, so a formula that leaves `scenarioId` blank is refused rather than adding the scenarios together.
 
 ## Reports
 

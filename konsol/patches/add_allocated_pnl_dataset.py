@@ -9,10 +9,16 @@ before ``after_migrate`` installs defaults, so an existing site gets them here.
 - Each is inserted from the shipped row only when absent. One that exists, in
   any status or shape, is left as the site has it: the semantic model is
   site-owned (konsol#230), so a Dataset a site already made under this name
-  is never overwritten.
+  is never overwritten. A site Dataset that already carries scenario_key
+  ``allocated_pnl`` under another name is kept too, and the migrate log names
+  it: two Datasets with one scenario key would make the read ambiguous.
 - The Dataset ships no dimension (decided 17 Sep 2026). The site declares its
   allocation dimension on it and marks it required; the Handbook page Cost
   allocation, "Allocated P&L in Excel", says how.
+- Dataset Dimension ``required`` used to be documentation ("grain column");
+  from this release a read that does not give a required dimension is
+  refused. Every existing row with the flag is printed, naming its Dataset
+  and dimension, so a site sees which reads will start refusing.
 - The Measure aggregation cache is cleared so the new measures resolve at once.
 
 Idempotent: a second run finds every row there. Nothing commits here; the
@@ -42,6 +48,20 @@ def execute():
             frappe.get_doc(measures[name]).insert(ignore_permissions=True)
 
     if not frappe.db.exists("Dataset", DATASET):
-        frappe.get_doc(_shipped("dataset.json")[DATASET]).insert(ignore_permissions=True)
+        holders = frappe.get_all(
+            "Dataset", filters={"scenario_key": DATASET}, pluck="name", limit_page_length=0)
+        if holders:
+            print(f"konsol#269: Dataset {', '.join(holders)} already carries scenario_key "
+                  f"{DATASET}; the shipped {DATASET} Dataset is not added beside it.")
+        else:
+            frappe.get_doc(_shipped("dataset.json")[DATASET]).insert(ignore_permissions=True)
+
+    for row in frappe.get_all(
+            "Dataset Dimension", filters={"parenttype": "Dataset", "required": 1},
+            fields=["parent", "dimension"], order_by="parent asc, idx asc",
+            limit_page_length=0):
+        print(f"konsol#269: Dataset {row['parent']} marks dimension {row['dimension']} "
+              f"required; from this release a K.EPM read of it that does not give "
+              f"{row['dimension']} is refused.")
 
     frappe.cache().delete_value(CACHE_KEY)

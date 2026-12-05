@@ -309,6 +309,31 @@ def _read_table(fact, measure):
     return fact.clickhouse_table
 
 
+def _scenario_needed_error(fact, measure):
+    """Why a read of ``fact`` naming no scenario_id cannot proceed, or None
+    (PR #656 review B2).
+
+    A Dataset with has_scenario_id keeps one set of rows per scenario. The
+    tables above each have a rule that picks one when the read names none
+    (the year's active budget, the declared forecast round, the variance
+    table's own budget column). A table none of them covers has no such rule,
+    so a blank scenario_id would add every scenario's rows together: on the
+    allocated P&L, the actual and the budget runs. Refused, naming the
+    Dataset; a Dataset without has_scenario_id is not affected (its table
+    holds one scenario, as the actuals one does).
+    """
+    if not fact or not fact.has_scenario_id or _BUDGET_SCENARIO_COLUMN.get(fact.fact_name):
+        return None
+    table = _read_table(fact, measure)
+    if table in _BUDGET_EXCLUDES_FORECAST | _FORECAST_BY_NAME_ONLY | _NEEDS_CURRENT_FORECAST:
+        return None
+    return (
+        f"Dataset '{fact.fact_name}' keeps one set of rows per scenario and this "
+        f"read names none, so the scenarios would be added together. Give "
+        f"scenarioId (the scenario the rows were built on)."
+    )
+
+
 def _get_fact_by_scenario(scenario):
     """Load Dataset doc by scenario_key. Returns dict or None."""
     facts = frappe.get_all(
@@ -366,13 +391,21 @@ def _with_required_dimensions(fact):
     """
     required = []
     if _get_fact_dimensions(fact):
-        required = frappe.get_all(
-            "Dataset Dimension",
-            filters={"parenttype": "Dataset", "parent": fact.fact_name, "required": 1},
-            pluck="dimension",
-            order_by="idx asc",
-            limit_page_length=0,
-        )
+        # Memoised for the request on frappe.local (reset per request):
+        # epm_batch resolves the Dataset once per row, and the rows of one
+        # batch share a Dataset (PR #656 review m2).
+        memo = getattr(frappe.local, "konsol_required_dimensions", None)
+        if memo is None:
+            memo = frappe.local.konsol_required_dimensions = {}
+        if fact.fact_name not in memo:
+            memo[fact.fact_name] = frappe.get_all(
+                "Dataset Dimension",
+                filters={"parenttype": "Dataset", "parent": fact.fact_name, "required": 1},
+                pluck="dimension",
+                order_by="idx asc",
+                limit_page_length=0,
+            )
+        required = memo[fact.fact_name]
     # Attribute assignment: a frappe._dict sets its key, and a test's row
     # object sets its attribute, so both read back through _required_dimensions.
     fact.required_dimensions = sorted(required)
@@ -984,6 +1017,12 @@ def _batch_query_clickhouse(requests_list):
             # refusal that says why (konsol#214). Resolved per row, before
             # grouping: a group's key has no year, so it can hold several.
             fact = resolve_fact(fact_key)
+            # No rule below resolves a scenario for this table: refuse rather
+            # than add the scenarios together (PR #656 review B2).
+            err = _scenario_needed_error(fact, req["measure"])
+            if err:
+                errors[idx] = err
+                continue
             by_name_only = bool(
                 fact and _read_table(fact, req["measure"]) in _FORECAST_BY_NAME_ONLY)
             # The flat budget table reads one budget scenario too: it kept
