@@ -680,11 +680,25 @@ def test_an_unrelated_group_change_adds_no_scenarios_request():
 
 
 def test_an_entity_node_never_requests_it():
-    """Policy is declared on the root only; a node with a parent is not it,
-    even if one of the five fields somehow changed on it."""
+    """dbt reads a policy from every group node that names no entity; a node
+    that names an entity (or is not a group) is no policy root, even if one of
+    the five fields somehow changed on it."""
+    with _build_requests() as made:
+        d = _saved_group(changed=BUDGET_POLICY_FIELDS)
+        d.data_area_id = "ZZ01"
+        d._request_budget_rebuild("on_update")
+        e = _saved_group(changed=BUDGET_POLICY_FIELDS)
+        e.is_group = 0
+        e._request_budget_rebuild("on_update")
+    assert made == []
+
+
+def test_a_sub_group_policy_change_requests_it_too():
+    """dbt reads every group code's own row with data_area_id = '': a
+    sub-group (a parent, no entity) is a policy root like the top one."""
     with _build_requests() as made:
         _saved_group(changed=BUDGET_POLICY_FIELDS, parent="ZZGRP")._request_budget_rebuild("on_update")
-    assert made == []
+    assert made == [("Consolidation Group", "CG-ZZGRP-", "on_update", "scenarios")]
 
 
 def test_on_update_makes_the_request_and_a_delete_does_not():
