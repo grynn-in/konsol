@@ -59,7 +59,7 @@ _DIMENSION_TB_FLAGS = ("in_trial_balance", "survives_close")
 
 _DIMENSION_CUBE_TYPES = {"string", "number"}
 # measure.json's cube_type options. `last` was missing, so a bundle carrying
-# the shipped ytd_net_amount was refused (#351 review).
+# the shipped ytd_net_amount (now cumulative_balance) was refused (#351 review).
 _MEASURE_CUBE_TYPES = {"sum", "count", "avg", "last"}
 
 _MEASURE_WRITABLE_FIELDS = [
