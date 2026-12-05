@@ -94,8 +94,13 @@ class ConsolidationGroup(NestedSet):
         "partial_period_treatment": "partial_period_treatment",
         # konsolidat#335: the account a bare Ownership Period end posts to; last.
         "exit_gain_loss_account": "exit_gain_loss_account",
-        # konsol#552: how the budget treats an exit inside a budget year; last.
+        # konsol#552: how the budget treats an exit inside a budget year.
         "budget_exit_treatment": "budget_exit_treatment",
+        # konsolidat#209 option B (Deepak Pai, 27 Nov 2026): the root's declared
+        # materiality floor; 0 = blank, half the reporting currency's minor
+        # unit applies (policy of 18 Sep 2026). Read per group by dbt's
+        # materiality_floor(group) and recorded in gold_materiality_floor. Last.
+        "materiality_floor": "materiality_floor",
     }
 
     # PRD-8 / F2: the link closure, computed by a path walk over the links.
@@ -121,6 +126,7 @@ class ConsolidationGroup(NestedSet):
         self._validate_entity_in_one_node()
         self._validate_reporting_currency()
         self._validate_ic_difference()
+        self._validate_materiality_floor()
         self._validate_policy()
         self._validate_method_declarations()
 
@@ -188,6 +194,33 @@ class ConsolidationGroup(NestedSet):
     def _is_published_leaf(account):
         row = frappe.db.get_value("Main Account", account, ["status", "is_group"])
         return bool(row) and row[0] == "Published" and not row[1]
+
+    def _validate_materiality_floor(self):
+        """The materiality floor belongs to the group's node without an entity
+        and is not negative (konsolidat#209; policy Deepak Pai, 18 Sep 2026,
+        mechanism option B, 27 Nov 2026).
+
+        dbt reads the floor per group from the root row (data_area_id = ''),
+        the row it reads the reporting currency from, so a value on any other
+        node would be ignored silently and is refused instead, as the
+        intercompany settings are. Blank (0) is not a value: the floor is then
+        half the reporting currency's minor unit, derived in the warehouse
+        (gold_materiality_floor shows which applied). Nothing here reads the
+        currency: a root with no resolvable currency is refused by the
+        warehouse (assert_materiality_floor_resolved), never judged at a default.
+        """
+        floor = float(getattr(self, "materiality_floor", None) or 0)
+        if not floor:
+            return
+        if self.data_area_id or not self._is_group_node():
+            frappe.throw(f"Only the group's node without an entity carries the materiality floor: "
+                         f"consolidation reads it from that row (the one with the reporting currency). "
+                         f"This node carries entity {self.data_area_id}; the group "
+                         f"{self.consolidation_group} needs such a node to declare it, or leave it blank "
+                         f"here to use half the smallest unit of the reporting currency (konsolidat#209).")
+        if floor < 0:
+            frappe.throw("The materiality floor cannot be negative. Leave it blank to use half the "
+                         "smallest unit of the reporting currency (konsolidat#209).")
 
     def _validate_ic_difference(self):
         """The intercompany-difference account belongs to a group node, is not

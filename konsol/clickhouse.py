@@ -771,7 +771,8 @@ _REFERENCE_TABLE_DDL = {
         "disposal_gain_loss_account String DEFAULT '', disposal_proceeds_account String DEFAULT '', "
         "goodwill_amortisation_expense_account String DEFAULT '', "
         "acquisition_costs_account String DEFAULT '', partial_period_treatment String DEFAULT '', "
-        "exit_gain_loss_account String DEFAULT '', budget_exit_treatment String DEFAULT '') "
+        "exit_gain_loss_account String DEFAULT '', budget_exit_treatment String DEFAULT '', "
+        "materiality_floor Float64 DEFAULT 0) "
         "ENGINE = MergeTree ORDER BY (consolidation_group, data_area_id)"
     ),
     # konsol#159: the intercompany flag on the group chart (decision 3). One row
@@ -1294,6 +1295,9 @@ _ADDED_COLUMNS = {
         ("exit_gain_loss_account", "String DEFAULT ''"),
         # konsol#552: how the budget treats an exit inside a budget year. Last.
         ("budget_exit_treatment", "String DEFAULT ''"),
+        # konsolidat#209 option B: the root's declared materiality floor; 0 = blank
+        # (half the reporting currency's minor unit applies). Last.
+        ("materiality_floor", "Float64 DEFAULT 0"),
     ],
     # konsol#204: the NCI measurement a deal was measured under and, under the
     # full method, the minority's declared fair value
