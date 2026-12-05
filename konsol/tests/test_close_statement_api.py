@@ -2800,3 +2800,12 @@ def test_entity_budget_with_an_undeclared_functional_currency_is_setup_gap():
     result = _call_entity_budget(site)
     assert result["state"] == "setup_gap" and "XXX" in result["message"]
     assert site.ch_calls == []
+
+
+def test_cta_drill_queries_fetch_every_row_on_the_cta_account():
+    # konsol#654 live test (5 Dec 2026): the statement puts every row on the
+    # literal 'CTA' account in the CTA line, so the drill must fetch them too,
+    # or its total check fails ("drill total ... does not match").
+    constants = _sql_constants()
+    for name in ("_DRILL_SQL_WITH_CTA", "_BUDGET_DRILL_SQL_WITH_CTA"):
+        assert "main_account = 'CTA'" in constants[name], name

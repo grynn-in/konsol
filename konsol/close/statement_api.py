@@ -266,7 +266,7 @@ _DRILL_SQL_WITH_CTA = (
     "sum(amount) AS amt, countIf(amount IS NULL) AS null_rows "
     "FROM epm_gold.gold_fully_consolidated_tb "
     "WHERE consolidation_group = {group:String} AND fiscal_year <= {fy:UInt32} "
-    "AND (main_account IN {accounts:Array(String)} OR adjustment_type = 'cta') "
+    "AND (main_account IN {accounts:Array(String)} OR adjustment_type = 'cta' OR main_account = 'CTA') "
     "GROUP BY fiscal_year, fiscal_period, data_area_id, main_account, adjustment_type"
 )
 #: The period's own postings for the heading's accounts (W4-E11): the
@@ -303,7 +303,7 @@ _BUDGET_DRILL_SQL_WITH_CTA = (
     "FROM epm_gold.gold_fully_consolidated_budget "
     "WHERE consolidation_group = {group:String} AND scenario_id = {scenario:String} "
     "AND cycle = {cycle:String} AND layer IN {layers:Array(String)} AND fiscal_year <= {fy:UInt32} "
-    "AND (main_account IN {accounts:Array(String)} OR adjustment_type = 'cta') "
+    "AND (main_account IN {accounts:Array(String)} OR adjustment_type = 'cta' OR main_account = 'CTA') "
     "GROUP BY fiscal_year, fiscal_period, data_area_id, main_account, adjustment_type"
 )
 _BUDGET_UNBALANCED_SQL = (
