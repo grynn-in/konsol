@@ -506,18 +506,21 @@ def _planning():
         return json.load(f)
 
 
-def test_sidebar_planning_has_allocation_section_with_four_links_in_order():
+def test_sidebar_planning_has_allocation_section_with_five_links_in_order():
+    """The four doctypes (K11), then the Cost Allocation Result report
+    (konsol#269 option E, stage A): what an approved run allocated."""
     items = _planning()["items"]
     starts = [i for i, row in enumerate(items)
               if row["type"] == "Section Break" and row["label"] == "Allocation"]
     assert len(starts) == 1, starts
     rows = items[starts[0] + 1:]
-    assert all(row["type"] == "Link" and row["link_type"] == "DocType" for row in rows), rows
-    assert [(row["link_to"], row["label"]) for row in rows] == [
-        ("Cost Allocation Driver", "Drivers"),
-        ("Cost Allocation Statistic", "Statistics"),
-        ("Cost Allocation Rule Set", "Rule Sets"),
-        ("Cost Allocation Run", "Runs"),
+    assert all(row["type"] == "Link" for row in rows), rows
+    assert [(row["link_type"], row["link_to"], row["label"]) for row in rows] == [
+        ("DocType", "Cost Allocation Driver", "Drivers"),
+        ("DocType", "Cost Allocation Statistic", "Statistics"),
+        ("DocType", "Cost Allocation Rule Set", "Rule Sets"),
+        ("DocType", "Cost Allocation Run", "Runs"),
+        ("Report", "Cost Allocation Result", "Cost Allocation Result"),
     ], rows
     assert all(row["child"] == 1 and row["is_default_module"] == 1 for row in rows), rows
 
