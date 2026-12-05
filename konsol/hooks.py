@@ -271,6 +271,10 @@ has_permission = {
 has_permission["Entity"] = "konsol.entity_permissions.has_entity_doc_permission"
 permission_query_conditions["Close Event"] = "konsol.entity_permissions.close_event_conditions"
 has_permission["Close Event"] = "konsol.entity_permissions.has_close_event_permission"
+# A Cost Allocation Run belongs to its rule set's entity (konsol#269): an
+# Entity Accountant lists and opens the runs of its own entities only.
+permission_query_conditions["Cost Allocation Run"] = "konsol.entity_permissions.cost_allocation_run_conditions"
+has_permission["Cost Allocation Run"] = "konsol.entity_permissions.has_cost_allocation_run_permission"
 
 # A bulk trial balance upload holds every entity's figures (its report and
 # its file, whose read permission follows the upload): visible only to its

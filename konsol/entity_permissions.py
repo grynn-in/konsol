@@ -231,6 +231,25 @@ def has_close_event_permission(doc, user=None, permission_type=None):
     return may_see_entity(getattr(doc, "entity", None), user)
 
 
+# Cost Allocation Run (konsol#269, Deepak Pai, 5 Dec 2026, comment
+# 7433815067): an Entity Accountant reads the runs of its own entities, so it
+# can open the Cost Allocation Result report on them. Read alone would list
+# every entity's runs: the run's entity lives in `entity` (fetched from the
+# rule set, where it is required), not `data_area_id`, so it is scoped here
+# the way Close Event is, not through ENTITY_SCOPED_DOCTYPES. The run's child
+# tables (weights, accounts, driver accounts) are read through the parent and
+# follow its scope.
+
+def cost_allocation_run_conditions(user=None):
+    """permission_query_conditions for Cost Allocation Run."""
+    return _condition_for("`tabCost Allocation Run`.`entity`", user)
+
+
+def has_cost_allocation_run_permission(doc, user=None, permission_type=None):
+    """has_permission hook for Cost Allocation Run: opening one run."""
+    return may_see_entity(getattr(doc, "entity", None), user)
+
+
 def entity_read_scope(entity, allowed, wildcard=False):
     """The one entity-access rule for a read that goes straight to ClickHouse.
 

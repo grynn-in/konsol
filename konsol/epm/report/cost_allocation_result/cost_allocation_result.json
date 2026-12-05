@@ -4,7 +4,7 @@
  "disabled": 0,
  "doctype": "Report",
  "is_standard": "Yes",
- "modified": "2026-12-02 09:00:00.000000",
+ "modified": "2026-12-05 09:00:00.000000",
  "module": "EPM",
  "name": "Cost Allocation Result",
  "owner": "Administrator",
@@ -21,6 +21,9 @@
   },
   {
    "role": "EPM User"
+  },
+  {
+   "role": "Entity Accountant"
   }
  ]
 }
