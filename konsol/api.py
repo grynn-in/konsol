@@ -391,12 +391,9 @@ def _with_required_dimensions(fact):
     """
     required = []
     if _get_fact_dimensions(fact):
-        # Memoised for the request on frappe.local (reset per request):
-        # epm_batch resolves the Dataset once per row, and the rows of one
-        # batch share a Dataset (PR #656 review m2).
-        memo = getattr(frappe.local, "konsol_required_dimensions", None)
-        if memo is None:
-            memo = frappe.local.konsol_required_dimensions = {}
+        # Memoised for the request (PR #656 review m2): epm_batch resolves
+        # the Dataset once per row, and the rows of one batch share a Dataset.
+        memo = _required_dimensions_memo()
         if fact.fact_name not in memo:
             memo[fact.fact_name] = frappe.get_all(
                 "Dataset Dimension",
@@ -410,6 +407,25 @@ def _with_required_dimensions(fact):
     # object sets its attribute, so both read back through _required_dimensions.
     fact.required_dimensions = sorted(required)
     return fact
+
+
+def _required_dimensions_memo():
+    """The request's memo of required dimensions by fact_name, on
+    frappe.local, which Frappe resets per request. Within a long-lived
+    process (a script, a worker job) it lives until a Dataset is saved:
+    Dataset.validate calls clear_required_dimensions_memo (re-review of
+    PR #656), so a toggled `required` is seen by the next read."""
+    memo = getattr(frappe.local, "konsol_required_dimensions", None)
+    if memo is None:
+        memo = frappe.local.konsol_required_dimensions = {}
+    return memo
+
+
+def clear_required_dimensions_memo():
+    """Forget the memoised required dimensions of every Dataset. Called by the
+    Dataset controller on every save, so a read after the save re-reads the
+    child rows."""
+    frappe.local.konsol_required_dimensions = {}
 
 
 def _required_dimensions(fact):

@@ -19,6 +19,11 @@ before ``after_migrate`` installs defaults, so an existing site gets them here.
   from this release a read that does not give a required dimension is
   refused. Every existing row with the flag is printed, naming its Dataset
   and dimension, so a site sees which reads will start refusing.
+- A read naming no scenarioId on a Dataset with has_scenario_id over a table
+  no scenario rule covers used to add the scenarios together; from this
+  release it is refused (konsol.api._scenario_needed_error). Every existing
+  Dataset the rule would refuse is printed, with the same predicate the read
+  path uses, so a site sees which formulas must now name scenarioId.
 - The Measure aggregation cache is cleared so the new measures resolve at once.
 
 Idempotent: a second run finds every row there. Nothing commits here; the
@@ -29,7 +34,12 @@ import os
 
 import frappe
 
+from konsol.api import _scenario_needed_error
+
 MEASURES = ["booked_amount", "allocated_amount", "after_amount"]
+#: What _scenario_needed_error reads of a Dataset row.
+_SCENARIO_RULE_FIELDS = ["name", "fact_name", "has_scenario_id", "default_measure",
+                         "clickhouse_table", "reroute_measure", "reroute_table"]
 DATASET = "allocated_pnl"
 CACHE_KEY = "epm_measure_aggregations"  # konsol.measure_registry._CACHE_KEY
 
@@ -63,5 +73,14 @@ def execute():
         print(f"konsol#269: Dataset {row['parent']} marks dimension {row['dimension']} "
               f"required; from this release a K.EPM read of it that does not give "
               f"{row['dimension']} is refused.")
+
+    for fact in frappe.get_all("Dataset", fields=_SCENARIO_RULE_FIELDS,
+                               order_by="name asc", limit_page_length=0):
+        if fact.name == DATASET:
+            continue  # the Dataset the rule is for, added above
+        why = _scenario_needed_error(fact, fact.default_measure or "")
+        if why:
+            print(f"konsol#269: Dataset {fact.fact_name}: from this release a K.EPM read "
+                  f"of it that names no scenarioId is refused. {why}")
 
     frappe.cache().delete_value(CACHE_KEY)

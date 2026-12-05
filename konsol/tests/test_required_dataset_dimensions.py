@@ -244,8 +244,10 @@ def test_a_dataset_save_forgets_the_memo_so_the_next_read_requeries():
     with open(os.path.join(APP_DIR, "epm", "doctype", "dataset", "dataset.py"), encoding="utf-8") as fh:
         src = fh.read()
     validate = src.split("    def validate(self):", 1)[1].split("\n    def ", 1)[0]
-    assert "clear_required_dimensions_memo()" in validate, validate
-    assert "from konsol.api import clear_required_dimensions_memo" in src
+    assert "self._forget_read_memo()" in validate, validate
+    forget = src.split("    def _forget_read_memo(self):", 1)[1].split("\n    def ", 1)[0]
+    assert "from konsol.api import clear_required_dimensions_memo" in forget
+    assert "clear_required_dimensions_memo()" in forget
 
 
 def test_a_dataset_declaring_no_dimension_costs_no_child_lookup():
