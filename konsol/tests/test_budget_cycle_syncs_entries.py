@@ -58,6 +58,9 @@ def env(monkeypatch):
             # As frappe's Document: validate reads the round fields through it (S3 K3).
             return self.__dict__.get(key, default)
 
+        def set_onload(self, key, value):
+            self.__dict__.setdefault("_onload", {})[key] = value
+
     frappe = types.ModuleType("frappe")
     frappe._ = lambda s: s
     frappe.session = types.SimpleNamespace(user="Administrator")
@@ -68,6 +71,7 @@ def env(monkeypatch):
     frappe.get_all = lambda *a, **k: []
     frappe.get_meta = lambda dt: types.SimpleNamespace(fields=[])
     frappe.throw = lambda *a, **k: (_ for _ in ()).throw(Exception(a))
+    frappe.ValidationError = type("ValidationError", (Exception,), {})
     model = types.ModuleType("frappe.model")
     docmod = types.ModuleType("frappe.model.document")
     docmod.Document = Document
@@ -80,6 +84,14 @@ def env(monkeypatch):
     # #524: validate refuses a second live Cycle of the pair under this lock.
     intake = types.ModuleType("konsol.budget_intake")
     intake.lock_cycles = lambda *a, **k: []
+    workflow = {"value": None, "reads": 0}
+
+    def cycle_workflow():
+        workflow["reads"] += 1
+        if isinstance(workflow["value"], Exception):
+            raise workflow["value"]
+        return workflow["value"]
+    intake.cycle_workflow = cycle_workflow
     monkeypatch.setattr(sys.modules["konsol"], "budget_intake", intake, raising=False)
 
     for name, mod in {
@@ -111,7 +123,7 @@ def env(monkeypatch):
         doc.save = lambda *a, **k: pytest.fail("on_submit/on_cancel must not save")
         return doc
 
-    return types.SimpleNamespace(cycle=cycle, queue=queue, counts=counts)
+    return types.SimpleNamespace(cycle=cycle, queue=queue, counts=counts, workflow=workflow, frappe=frappe)
 
 
 def _entry_syncs(queue):
@@ -172,3 +184,51 @@ def test_entry_count_is_fresh_when_the_form_opens(env):
     doc.onload()
     assert doc.entry_count == 2
 
+
+
+# ---- konsol#527 review 2: the form reads the first state from the server -------
+# Workflows are installed once and a site may rename their states, so the
+# Copy Entries From button reads cycle_in_first_state, computed by the rule
+# the budget writers use (cycle_pending_refusal over the installed workflow).
+
+RENAMED = {"first_state": "Entwurf", "returns": {"Zur Freigabe": "Ablehnen"}}
+
+
+def _first_state(env, docstatus=0, state=None):
+    doc = env.cycle()
+    doc.docstatus = docstatus
+    doc.workflow_state = state
+    doc.onload()
+    return doc._onload["cycle_in_first_state"]
+
+
+def test_a_draft_with_no_state_is_in_its_first_state(env):
+    env.workflow["value"] = RENAMED
+    assert _first_state(env) is True
+
+
+def test_a_renamed_first_state_is_the_first_state(env):
+    env.workflow["value"] = RENAMED
+    assert _first_state(env, state="Entwurf") is True
+
+
+def test_a_draft_past_its_first_state_is_not(env):
+    env.workflow["value"] = RENAMED
+    assert _first_state(env, state="Zur Freigabe") is False
+    # A state named Draft is not the first state when the workflow says otherwise.
+    assert _first_state(env, state="Draft") is False
+
+
+def test_without_a_workflow_every_draft_is_in_its_first_state(env):
+    assert _first_state(env, state="Anything") is True
+
+
+@pytest.mark.parametrize("docstatus", [1, 2])
+def test_an_approved_or_cancelled_cycle_is_not(env, docstatus):
+    env.workflow["value"] = RENAMED
+    assert _first_state(env, docstatus=docstatus, state="Entwurf") is False
+
+
+def test_a_misconfigured_workflow_hides_the_button_and_still_opens(env):
+    env.workflow["value"] = env.frappe.ValidationError("wrong state field")
+    assert _first_state(env, state="Entwurf") is False

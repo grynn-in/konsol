@@ -506,9 +506,10 @@ def _planning():
         return json.load(f)
 
 
-def test_sidebar_planning_has_allocation_section_with_five_links_in_order():
-    """The four doctypes (K11), then the Allocated P&L report (konsol#269
-    option E, stage B): each department's P&L after allocation."""
+def test_sidebar_planning_has_allocation_section_with_six_links_in_order():
+    """The four doctypes (K11), then the two reports of konsol#269 option E:
+    Cost Allocation Result (stage A, what an approved run allocated) and
+    Allocated P&L (stage B, each department's P&L after allocation)."""
     items = _planning()["items"]
     starts = [i for i, row in enumerate(items)
               if row["type"] == "Section Break" and row["label"] == "Allocation"]
@@ -520,6 +521,7 @@ def test_sidebar_planning_has_allocation_section_with_five_links_in_order():
         ("DocType", "Cost Allocation Statistic", "Statistics"),
         ("DocType", "Cost Allocation Rule Set", "Rule Sets"),
         ("DocType", "Cost Allocation Run", "Runs"),
+        ("Report", "Cost Allocation Result", "Cost Allocation Result"),
         ("Report", "Allocated P&L", "Allocated P&L"),
     ], rows
     assert all(row["child"] == 1 and row["is_default_module"] == 1 for row in rows), rows
