@@ -145,6 +145,12 @@
  },
  {
   "doctype": "Build Model",
+  "name": "gold_cost_allocation_pnl_fact",
+  "model_name": "gold_cost_allocation_pnl_fact",
+  "build_domain": "allocation"
+ },
+ {
+  "doctype": "Build Model",
   "name": "gold_entity_ownership",
   "model_name": "gold_entity_ownership",
   "build_domain": "consolidation"

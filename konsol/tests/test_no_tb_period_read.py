@@ -143,8 +143,12 @@ _DATASETS = {
                    has_scenario_id=0, has_layer=0),
     "zz_bad": dict(scenario_key="actuals", clickhouse_table="zz_actuals; DROP",
                    has_scenario_id=0, has_layer=0),
+    # A site budget Dataset over a one-scenario table. has_scenario_id is off:
+    # a Dataset that declares it over a table no rule resolves a scenario for
+    # is refused a blank scenario_id (PR #656 review B2), and these tests are
+    # about trial-balance coverage, not scenario resolution.
     "zz_budget": dict(scenario_key="budget", clickhouse_table="epm_gold.zz_budget",
-                      has_scenario_id=1, has_layer=1),
+                      has_scenario_id=0, has_layer=1),
 }
 
 

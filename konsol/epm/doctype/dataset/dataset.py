@@ -25,6 +25,19 @@ class Dataset(Document):
         self._validate_dimensions()
         self._validate_extra_columns()
         self._sync_json_fields()
+        self._forget_read_memo()
+
+    def _forget_read_memo(self):
+        """The read path memoises each Dataset's required dimensions for the
+        request (konsol.api._with_required_dimensions). A long-lived process
+        that saves a Dataset and then reads it would see the list from before
+        the save, so every save forgets the memo. Done in validate, not
+        on_update: this controller has no on_update by design
+        (test_fact_registry pins it). Imported here, not at module load, as
+        api imports this module's siblings."""
+        from konsol.api import clear_required_dimensions_memo
+
+        clear_required_dimensions_memo()
 
     def _validate_table_name(self):
         if not _SAFE_TABLE_NAME.match(self.clickhouse_table or ""):
