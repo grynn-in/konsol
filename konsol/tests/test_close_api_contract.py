@@ -22,8 +22,13 @@ legacy pipeline trigger (konsol#473): `konsol/orchestrator/api.py` and
 module imports on the host without frappe, so it decorates with its own
 `whitelist` alias (`@whitelist(...)`), which the checker reads like
 `@frappe.whitelist(...)`. The other two rules stay close-only: those modules
-gate with `check_epm_admin()`, not `frappe.only_for`, and their reads declare
-no method.
+gate with `check_epm_admin()`, not `frappe.only_for`.
+
+Repo-wide (konsol#616, konsol#474): every `@frappe.whitelist` in the app,
+controller methods included (a Desk `frm.call` reaches them through
+`run_doc_method`, and so does a GET to `/api/method/run_doc_method`), declares
+exactly one verb, and a function a GET can reach never writes. A read that
+stays on POST by judgement is named in `READS_OVER_POST` with its reason.
 """
 import ast
 import glob
@@ -52,7 +57,33 @@ FORBIDDEN_WRITES = (
     "db.commit",
     "frappe.enqueue",
     "delete_doc",
+    # konsol#616: the controller-method and lower-level writes the first list
+    # missed.
+    ".db_set(",
+    "db.delete",
+    "db.bulk_insert",
+    "set_single_value",
+    "rename_doc",
 )
+
+#: Reads declared `methods=["POST"]` on purpose, with the reason. Each entry
+#: must exist, be declared POST and contain no write (so the reason is the
+#: only thing keeping it off GET). Anything else declared POST must write, or
+#: it belongs here with a reason (konsol#474).
+READS_OVER_POST = {
+    ("cli_api.py", "diff_config_api"): (
+        "the config bundle it diffs is a whole JSON document; a query string is "
+        "too small for it, so the CLI sends it in a POST body"
+    ),
+    ("pipeline/doctype/connector/connector.py", "test_extract_connection"): (
+        "a probe that sends the connector's credentials to the ERP; an action, "
+        "not a cacheable read, and the Desk's frm.call POSTs it"
+    ),
+    ("pipeline/doctype/connector/connector.py", "test_writeback_connection"): (
+        "a probe that sends the connector's credentials to the ERP; an action, "
+        "not a cacheable read, and the Desk's frm.call POSTs it"
+    ),
+}
 
 #: Modules the close app must never import from (copy, do not import: R01/R02
 #: delete the doctypes and APIs these name).
@@ -77,12 +108,19 @@ def _is_whitelist_decorator(dec):
 
 
 def _whitelisted_functions(tree):
-    """Every top-level function decorated with `@frappe.whitelist(...)`."""
-    return [
-        n
-        for n in tree.body
-        if isinstance(n, ast.FunctionDef) and any(_is_whitelist_decorator(d) for d in n.decorator_list)
-    ]
+    """Every function decorated with `@frappe.whitelist(...)`: module-level
+    functions and controller methods (konsol#616: a method on a Document class
+    is reached through `run_doc_method`, which enforces the declared verb)."""
+    found = []
+    for n in tree.body:
+        if isinstance(n, ast.FunctionDef):
+            candidates = [n]
+        elif isinstance(n, ast.ClassDef):
+            candidates = [m for m in n.body if isinstance(m, ast.FunctionDef)]
+        else:
+            continue
+        found += [f for f in candidates if any(_is_whitelist_decorator(d) for d in f.decorator_list)]
+    return found
 
 
 def _whitelist_methods(fn):
@@ -126,7 +164,12 @@ def _only_for_roles(stmt):
     ):
         return None
     (arg,) = call.args
-    roles = ast.literal_eval(arg)
+    try:
+        roles = ast.literal_eval(arg)
+    except ValueError:
+        # A module constant (`frappe.only_for(PREFILL_ROLES)`): a gate all the
+        # same; its roles are not read here.
+        return {ast.unparse(arg)}
     return {roles} if isinstance(roles, str) else set(roles)
 
 
@@ -381,3 +424,147 @@ def test_no_endpoint_hides_outside_an_api_module():
         rel = os.path.relpath(path, APP_DIR)
         bad += [f"{rel}:{fn.name} is whitelisted outside a *_api.py module" for fn in _whitelisted_functions(tree)]
     assert not bad, "\n".join(bad)
+
+
+# ---------------------------------------------------------------------------
+# Repo-wide (konsol#616, konsol#474)
+# ---------------------------------------------------------------------------
+
+
+def _app_files():
+    """Every Python module of the app except the tests themselves."""
+    out = []
+    for path in sorted(glob.glob(os.path.join(APP_DIR, "**", "*.py"), recursive=True)):
+        rel = os.path.relpath(path, APP_DIR)
+        if rel.startswith("tests" + os.sep) or os.sep + "node_modules" + os.sep in path:
+            continue
+        out.append(path)
+    return out
+
+
+def _app_endpoints():
+    """[(relpath, FunctionDef, source)] for every whitelisted function in the app."""
+    out = []
+    for path in _app_files():
+        with open(path) as f:
+            source = f.read()
+        if "whitelist" not in source:
+            continue
+        tree = ast.parse(source, filename=path)
+        rel = os.path.relpath(path, APP_DIR)
+        out += [(rel, fn, source) for fn in _whitelisted_functions(tree)]
+    return out
+
+
+def test_the_app_wide_sweep_sees_the_controller_methods():
+    """The sweep is checking something: it reaches the eight publish/unpublish
+    controller methods konsol#616 names and the `konsol/api.py` reads
+    konsol#474 names."""
+    seen = {(rel, fn.name) for rel, fn, _ in _app_endpoints()}
+    for expected in (
+        ("epm/doctype/dimension/dimension.py", "publish"),
+        ("epm/doctype/dimension/dimension.py", "unpublish"),
+        ("epm/doctype/measure/measure.py", "publish"),
+        ("epm/doctype/dataset/dataset.py", "unpublish"),
+        ("governed_reference.py", "publish"),
+        ("api.py", "health"),
+        ("api.py", "epm_value"),
+        ("api.py", "fx_rates"),
+        ("cli_api.py", "get_schema_status_api"),
+        ("orchestrator/api.py", "get_run"),
+    ):
+        assert expected in seen, expected
+    assert len(seen) > 120, len(seen)
+
+
+def test_every_whitelisted_function_in_the_app_declares_one_method():
+    """konsol#474: one verb per method, so the API pages can state it and a
+    client cannot pick the verb."""
+    bad = []
+    for rel, fn, source in _app_endpoints():
+        bad += [p["message"] for p in check_source(source, rel) if p["code"] == "bad_methods" and p["function"] == fn.name]
+    assert not bad, "\n".join(sorted(set(bad)))
+
+
+def test_no_get_capable_function_in_the_app_writes():
+    """konsol#616: a GET request is rolled back at the end, so a write reached
+    by GET saves, enqueues after-commit work and then loses the record."""
+    bad = []
+    for rel, fn, source in _app_endpoints():
+        bad += [p["message"] for p in check_source(source, rel) if p["code"] == "get_writes" and p["function"] == fn.name]
+    assert not bad, "\n".join(sorted(set(bad)))
+
+
+def test_reads_over_post_exist_are_post_and_do_not_write():
+    """Each allowlisted read is a real function, declared POST, and writes
+    nothing (else it would not need a reason)."""
+    by_name = {(rel, fn.name): (fn, source) for rel, fn, source in _app_endpoints()}
+    for key, reason in READS_OVER_POST.items():
+        assert reason.strip(), key
+        assert key in by_name, f"{key} is allowlisted but not found"
+        fn, source = by_name[key]
+        assert _whitelist_methods(fn) == ["POST"], (key, _whitelist_methods(fn))
+        segment = ast.get_source_segment(source, fn) or ""
+        hit = next((w for w in FORBIDDEN_WRITES if w in segment), None)
+        assert hit is None, f"{key} writes ({hit}); it is a POST on its own account, drop it from READS_OVER_POST"
+
+
+def test_get_run_checks_read_permission_on_the_run():
+    """konsol#616 also found `get_run` ungated: it read any Pipeline Run through
+    `frappe.get_doc`, which checks nothing. It now asks the document's own
+    read permission, so whoever a site lets read Pipeline Runs may poll one."""
+    path = os.path.join(APP_DIR, "orchestrator", "api.py")
+    with open(path) as f:
+        source = f.read()
+    fn = next(n for n in _whitelisted_functions(ast.parse(source)) if n.name == "get_run")
+    segment = ast.get_source_segment(source, fn) or ""
+    assert 'check_permission("read")' in segment, segment
+
+
+def test_the_checker_catches_a_controller_method():
+    """Failure path (konsol#616): a bare `@frappe.whitelist()` on a Document
+    method whose body saves. Before this, `_whitelisted_functions` read only
+    module-level functions, so the eight publish/unpublish methods were never
+    checked."""
+    source = '''
+import frappe
+from frappe.model.document import Document
+
+
+class Thing(Document):
+    @frappe.whitelist()
+    def publish(self):
+        self.status = "Published"
+        self.save()
+
+    @frappe.whitelist(methods=["POST"])
+    def unpublish(self):
+        frappe.only_for("EPM Admin")
+        self.status = "Draft"
+        self.save()
+
+    def not_an_endpoint(self):
+        self.save()
+'''
+    problems = check_source(source, "thing.py")
+    by_function = {}
+    for p in problems:
+        by_function.setdefault(p["function"], []).append(p["code"])
+    assert sorted(by_function.get("publish", [])) == ["bad_methods", "get_writes", "no_gate"], problems
+    assert "unpublish" not in by_function, problems
+    assert "not_an_endpoint" not in by_function, problems
+
+
+def test_the_checker_catches_the_lower_level_writes():
+    """Failure path: `.db_set(`, `db.delete`, `set_single_value` and
+    `rename_doc` on a GET-capable function are writes too."""
+    for write in (
+        'doc.db_set("x", 1)',
+        'frappe.db.delete("Thing")',
+        'frappe.db.set_single_value("Settings", "x", 1)',
+        'frappe.rename_doc("Thing", "a", "b")',
+        "frappe.db.bulk_insert('Thing', [], [])",
+    ):
+        source = f"import frappe\n\n\n@frappe.whitelist(methods=[\"GET\"])\ndef f():\n    frappe.only_for(\"EPM Admin\")\n    {write}\n"
+        codes = [p["code"] for p in check_source(source, "w.py")]
+        assert codes == ["get_writes"], (write, codes)
