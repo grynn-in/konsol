@@ -163,7 +163,6 @@ def test_a_failing_budget_column_sync_is_reported_not_fatal():
     summary = module._apply_schema_steps()
     assert "Budget dimension columns: boom" in summary["errors"], summary["errors"]
     assert summary["budget_dimension_columns_synced"] == []
-    assert summary["vars_updated"] is True
 
 
 def test_budget_entry_line_gets_the_in_budget_custom_fields():

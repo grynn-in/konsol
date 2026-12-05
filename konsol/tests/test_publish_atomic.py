@@ -165,7 +165,7 @@ def _publish_ns(enqueued, logged, synced, enqueue_error=None, form_dict=None, sy
         # konsol#287: the budget input tables' dim columns, the same kind of
         # ClickHouse DDL step.
         "_sync_budget_dimension_columns": lambda: [],
-        "_apply_fact_tables": lambda: ([], []),
+        "_apply_fact_tables": lambda: [],
         "_sync_budget_custom_fields": sync,
         "_request_schema_build": request_build,
         "_build_approval_state": lambda name: "Pending Review",

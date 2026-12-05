@@ -302,6 +302,22 @@ def _dbt_bin():
     return candidate if os.path.exists(candidate) else "dbt"
 
 
+def _site_vars_argv():
+    """``["--vars", <payload>]``: the site's declaration for ``dbt test``.
+
+    konsol#167 (option A, decided by Deepak Pai, 27 Nov 2026): a singular
+    test that reads var('dimensions') or var('base_measures') compiles against
+    the site's columns, not the product defaults dbt_project.yml carries.
+    Raises TrialBalanceMeasuresNotDeclared when no trial-balance measures are
+    declared (konsol#230). run_close_assertions calls it inside its try, so
+    the run ends as Error with the message in its log and its one result.
+    """
+    from konsol.build_command import render_dbt_vars
+    from konsol.dbt_config import site_dbt_vars
+
+    return ["--vars", render_dbt_vars(site_dbt_vars())]
+
+
 @frappe.whitelist(methods=["POST"])
 def trigger_close_run(fiscal_year=None, fiscal_period=None):
     """Create an Assertion Run and enqueue the assertion suite.
@@ -872,17 +888,25 @@ def run_close_assertions(close_run):
         "--project-dir", project_path,
         "--profiles-dir", project_path,
     ]
-    excludes, not_applicable = _not_applicable_checks()
-    cmd.extend(excludes)
 
     lines = []
-    if not_applicable:
-        _emit(close_run, line=not_applicable)
+    not_applicable = None
+    started = False  # dbt was launched; False: the run never reached it
     try:
+        # Inside the try, after the row is Running and committed: a declaration
+        # that cannot be read (konsol#167: no trial-balance Dataset, a DB
+        # error) or an excludes query that fails must end this run as Error
+        # below, not leave it Running for the reaper to find (#745 review).
+        cmd.extend(_site_vars_argv())
+        excludes, not_applicable = _not_applicable_checks()
+        cmd.extend(excludes)
+        if not_applicable:
+            _emit(close_run, line=not_applicable)
         proc = subprocess.Popen(
             cmd, cwd=project_path, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True, bufsize=1,
         )
+        started = True
         for raw in proc.stdout:
             line = raw.rstrip("\n")
             lines.append(line)
@@ -901,7 +925,17 @@ def run_close_assertions(close_run):
     doc.reload()
     doc.log = _log_text(not_applicable, lines)
     doc.not_applicable = not_applicable
-    _parse_results(doc, project_path)
+    if started:
+        _parse_results(doc, project_path)
+    else:
+        # dbt never ran: Error, with the reason as the one result. Not
+        # _parse_results, which would read a previous run's run_results.json
+        # as this run's outcome.
+        doc.status = "Error"
+        doc.set("results", [])
+        doc.append("results", {"assertion": "dbt test", "status": "Error", "dimension": "Other",
+                               "message": lines[-1] if lines else "dbt test did not start"})
+        doc.total, doc.passed, doc.failed, doc.errored, doc.warned = 1, 0, 0, 1, 0
 
     doc.completed_at = frappe.utils.now_datetime()
     if doc.started_at and doc.completed_at:

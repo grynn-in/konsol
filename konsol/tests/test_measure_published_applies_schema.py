@@ -595,9 +595,9 @@ def test_a_non_admin_may_still_save_metadata_on_a_draft():
 # them, each ran apply_and_rebuild: one apply per Measure, a full-refresh Build Approval
 # left on a brand-new site, and ~22 minutes against an unreachable ClickHouse.
 # The two Measure patches each ran one more. Under in_install, in_migrate and
-# in_patch the hook applies nothing; install and migrate regenerate the dbt
-# vars once, file only, at the end, so base_measures still reflects what was
-# seeded or patched.
+# in_patch the hook applies nothing. Since konsol#167 install and migrate
+# write no dbt vars either: the build reads base_measures from the registry
+# at build time, so what was seeded or patched reaches dbt on the next build.
 
 _INSTALL = os.path.join(_APP, "install.py")
 _HOOKS = os.path.join(_APP, "hooks.py")
@@ -644,7 +644,8 @@ def test_a_patch_saving_a_published_measure_applies_nothing():
 
 
 class _Probe:
-    """konsol.dbt_config stand-in: counts regenerate_vars, records the order."""
+    """konsol.dbt_config stand-in: records any regenerate_vars call. Since
+    konsol#167 there is none to record; the tests assert the absence."""
 
     def __init__(self, events, fail=False):
         self.events = events
@@ -682,7 +683,7 @@ def _install_module(events):
     return mod
 
 
-def test_migrate_seeds_the_defaults_with_no_apply_and_regenerates_vars_once():
+def test_migrate_seeds_the_defaults_with_no_apply_and_writes_no_dbt_vars():
     _reset()
     events = []
     probe = _Probe(events)
@@ -691,13 +692,12 @@ def test_migrate_seeds_the_defaults_with_no_apply_and_regenerates_vars_once():
     _with_dbt_config(probe, mod.after_migrate)
     assert len(_STORE) == _SHIPPED_MEASURES, sorted(_STORE)
     assert _REBUILDS == [], _REBUILDS
-    regenerated = [e for e in events if e[0] == "regenerate_vars"]
-    assert regenerated == [("regenerate_vars", _SHIPPED_MEASURES)], events
-    assert events[-1][0] == "regenerate_vars", "regenerate after every other migrate step"
+    assert [e for e in events if e[0] == "regenerate_vars"] == [], events
+    assert not hasattr(mod, "regenerate_dbt_vars"), "konsol#167: nothing writes the dbt project"
 
 
-def test_install_seeds_the_defaults_with_no_apply_and_regenerates_vars_once():
-    """hooks.after_install, run in order: install_defaults, then the regenerate."""
+def test_install_seeds_the_defaults_with_no_apply_and_writes_no_dbt_vars():
+    """hooks.after_install, run in order: install_defaults, no regenerate step."""
     with open(_HOOKS) as f:
         tree = ast.parse(f.read())
     hooks = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
@@ -719,32 +719,24 @@ def test_install_seeds_the_defaults_with_no_apply_and_regenerates_vars_once():
         _with_dbt_config(probe, fn)
     assert len(_STORE) == _SHIPPED_MEASURES, sorted(_STORE)
     assert _REBUILDS == [], _REBUILDS
-    assert [e for e in events if e[0] == "regenerate_vars"] == [("regenerate_vars", _SHIPPED_MEASURES)], events
-
-
-def test_a_failed_regenerate_does_not_fail_the_migrate_and_says_so():
-    _reset()
-    events = []
-    probe = _Probe(events, fail=True)
-    mod = _install_module(events)
-    _FRAPPE_FLAGS.in_migrate = True
-    _with_dbt_config(probe, mod.after_migrate)
-    assert [e[0] for e in events].count("regenerate_vars") == 1
-    assert _LOGGED, "a failed regenerate must be logged, not swallowed"
+    assert [e for e in events if e[0] == "regenerate_vars"] == [], events
+    assert not any(h.startswith("konsol.install.regenerate") for h in hooks), hooks
 
 
 def test_dbt_config_does_no_clickhouse_io():
-    """The regenerate run at install and migrate is file only: dbt_config
-    imports nothing that reaches ClickHouse."""
-    with open(os.path.join(_APP, "dbt_config.py")) as f:
-        tree = ast.parse(f.read())
+    """dbt_config reads the registry for every build: it imports nothing that
+    reaches ClickHouse (build_command, which renders the payload, imports yaml
+    only)."""
     imported = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            imported |= {a.name for a in node.names}
-        elif isinstance(node, ast.ImportFrom):
-            imported.add(node.module or "")
-    assert imported <= {"re", "frappe", "yaml"}, imported
+    for name in ("dbt_config.py", "build_command.py"):
+        with open(os.path.join(_APP, name)) as f:
+            tree = ast.parse(f.read())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported |= {a.name for a in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                imported.add(node.module or "")
+    assert imported <= {"frappe", "yaml", "konsol.build_command"}, imported
 
 
 # --- publish() says which Build Approval it queued (#351 review, as #350) --

@@ -4,35 +4,46 @@ A scoped build must pass ``--indirect-selection cautious`` so dbt does not
 select tests whose other parents the build did not touch; a full build (no
 selector) is the plain six-element command. The module imports no frappe.
 """
-from konsol.build_command import dbt_build_command
+from konsol.build_command import dbt_build_command, render_dbt_vars
 
 DBT, PROJECT = "/opt/dbt/bin/dbt", "/srv/konsol/dbt"
 BASE = [DBT, "build", "--project-dir", PROJECT, "--profiles-dir", PROJECT]
+#: konsol#167: every build carries the site's declaration as its last flag.
+#: test_167_site_vars_build_input.py pins the payload; here it is stripped so
+#: the argv expectations below stay about selection and refresh.
+SITE = {"dimensions": []}
+VARS = ["--vars", render_dbt_vars(SITE)]
+
+
+def _cmd(selector, **kw):
+    cmd = dbt_build_command(DBT, PROJECT, selector, site_vars=SITE, **kw)
+    assert cmd[-2:] == VARS, cmd
+    return cmd[:-2]
 
 
 def test_full_build_has_no_selector_and_no_indirect_selection():
-    cmd = dbt_build_command(DBT, PROJECT, None)
+    cmd = _cmd(None)
     assert cmd == BASE
     assert "--select" not in cmd
     assert "--indirect-selection" not in cmd
 
 
 def test_scoped_build_adds_select_then_cautious_indirect_selection():
-    cmd = dbt_build_command(DBT, PROJECT, "+tag:domain:consolidation")
+    cmd = _cmd("+tag:domain:consolidation")
     assert cmd == BASE + ["--select", "+tag:domain:consolidation", "--indirect-selection", "cautious"]
 
 
 def test_empty_selector_behaves_like_none():
-    assert dbt_build_command(DBT, PROJECT, "") == dbt_build_command(DBT, PROJECT, None) == BASE
+    assert _cmd("") == _cmd(None) == BASE
 
 
 def test_result_is_a_fresh_list_each_call():
-    first = dbt_build_command(DBT, PROJECT, None)
+    first = _cmd(None)
     first.append("--fail-fast")
-    assert dbt_build_command(DBT, PROJECT, None) == BASE
-    scoped = dbt_build_command(DBT, PROJECT, "tag:x")
+    assert _cmd(None) == BASE
+    scoped = _cmd("tag:x")
     scoped.clear()
-    assert dbt_build_command(DBT, PROJECT, "tag:x")[:6] == BASE
+    assert _cmd("tag:x")[:6] == BASE
 
 
 # konsol#261: a schema-changing governed build (Dimension publish/unpublish)
@@ -43,23 +54,23 @@ def test_result_is_a_fresh_list_each_call():
 # Approval, read by run_governed_build and passed here explicitly.
 
 def test_full_refresh_true_adds_the_flag_to_a_full_build():
-    cmd = dbt_build_command(DBT, PROJECT, None, full_refresh=True)
+    cmd = _cmd(None, full_refresh=True)
     assert cmd == BASE + ["--full-refresh"]
 
 
 def test_full_refresh_false_adds_no_flag():
-    assert dbt_build_command(DBT, PROJECT, None, full_refresh=False) == BASE
+    assert _cmd(None, full_refresh=False) == BASE
 
 
 def test_full_refresh_default_adds_no_flag():
     """Existing calls (no full_refresh kwarg) must keep behaving exactly as
     before: no --full-refresh."""
-    assert dbt_build_command(DBT, PROJECT, None) == BASE
-    assert "--full-refresh" not in dbt_build_command(DBT, PROJECT, None)
+    assert _cmd(None) == BASE
+    assert "--full-refresh" not in _cmd(None)
 
 
 def test_full_refresh_composes_with_a_selector():
-    cmd = dbt_build_command(DBT, PROJECT, "+tag:domain:consolidation", full_refresh=True)
+    cmd = _cmd("+tag:domain:consolidation", full_refresh=True)
     assert cmd == BASE + [
         "--select", "+tag:domain:consolidation", "--indirect-selection", "cautious",
         "--full-refresh",
@@ -67,9 +78,9 @@ def test_full_refresh_composes_with_a_selector():
 
 
 def test_full_refresh_result_is_still_a_fresh_list_each_call():
-    first = dbt_build_command(DBT, PROJECT, None, full_refresh=True)
+    first = _cmd(None, full_refresh=True)
     first.append("--fail-fast")
-    assert dbt_build_command(DBT, PROJECT, None, full_refresh=True) == BASE + ["--full-refresh"]
+    assert _cmd(None, full_refresh=True) == BASE + ["--full-refresh"]
 
 
 # K9a (konsol#269): an isolated Build Scope is built only by its own scope; every
@@ -100,10 +111,10 @@ def _with_isolated(scopes, fn):
 
 def test_excludes_isolated():
     def run():
-        full = dbt_build_command(DBT, PROJECT, None)
-        chart = dbt_build_command(DBT, PROJECT, "+tag:domain:chart", scope="chart")
-        cons = dbt_build_command(DBT, PROJECT, "+tag:domain:consolidation", scope="consolidation")
-        alloc = dbt_build_command(DBT, PROJECT, "tag:domain:allocation", scope="allocation")
+        full = _cmd(None)
+        chart = _cmd("+tag:domain:chart", scope="chart")
+        cons = _cmd("+tag:domain:consolidation", scope="consolidation")
+        alloc = _cmd("tag:domain:allocation", scope="allocation")
         assert full == BASE + EXCL
         assert chart[-2:] == EXCL and cons[-2:] == EXCL
         assert "--exclude" not in alloc
@@ -114,8 +125,8 @@ def test_excludes_isolated():
 
 def test_no_isolated_scopes_leaves_argv_unchanged():
     def run():
-        assert dbt_build_command(DBT, PROJECT, None) == BASE
-        assert dbt_build_command(DBT, PROJECT, "tag:x", scope="x") == BASE + ["--select", "tag:x", "--indirect-selection", "cautious"]
+        assert _cmd(None) == BASE
+        assert _cmd("tag:x", scope="x") == BASE + ["--select", "tag:x", "--indirect-selection", "cautious"]
         assert build_dbt_command("build", {"select": "c"}) == ["dbt", "build", "--select", "c", "--indirect-selection", "cautious"]
     _with_isolated([], run)
 

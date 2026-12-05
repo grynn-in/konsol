@@ -38,6 +38,12 @@ class _Row(dict):
     def __setattr__(self, key, value):
         self[key] = value
 
+    def set(self, key, value):
+        self[key] = value
+
+    def append(self, field, row):
+        self.setdefault(field, []).append(row)
+
 
 class _Site:
     """Pipeline Runs and Assertion Runs by name, behind a stub frappe."""
@@ -249,6 +255,8 @@ def _run_close_assertions_ns(status):
         "_emit": lambda *a, **k: None,
         "_dbt_bin": lambda: "dbt",
         "_parse_results": lambda doc, path: None,
+        # konsol#167: dbt test carries the site's --vars, read from the registry
+        "_site_vars_argv": lambda: ["--vars", "{dimensions: []}"],
         "_not_applicable_checks": lambda: ([], None),
         "_log_text": lambda note, lines: "\n".join(lines),
     }

@@ -563,7 +563,6 @@ def test_a_failing_dimension_column_sync_is_reported_not_fatal():
     summary = stack.module._apply_schema_steps()
     assert "TB dimension columns: boom" in summary["errors"], summary["errors"]
     assert "_apply_fact_tables" in calls, calls
-    assert summary["vars_updated"] is True
     assert summary["columns_added"] == ["epm.f.dim_x"]
     assert summary["tb_dimension_columns_synced"] == []
     assert stack.logged, "a failing step must be logged"

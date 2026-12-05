@@ -16,8 +16,8 @@ option #299-1: a Measure gets the same ``on_update`` transition hook as
 Dimension (konsol#295). Rejected: #299-2, publish() only, documented.
 
 Publish / Unpublish now set the status and save; the save does the rest, once.
-Install, migrate and patches apply nothing per row; install.regenerate_dbt_vars
-rewrites the vars once at their end.
+Install, migrate and patches apply nothing per row; the build reads the
+registry at build time (konsol#167), so nothing is written at their end.
 Writes that bypass the controller (``frappe.db.set_value``, raw SQL in a
 patch) still apply nothing; run Apply Schema after one.
 """
@@ -100,8 +100,8 @@ class Measure(Document):
         """Apply the schema when this save changed what dbt reads (#299).
 
         ``on_update``: Frappe runs it on insert and on save alike, after the
-        row is written in this transaction, so ``regenerate_vars`` reads the
-        new row, and ``flags.ignore_validate`` does not skip it.
+        row is written in this transaction, so the Build Approval's build
+        reads the new row, and ``flags.ignore_validate`` does not skip it.
 
         The admin check is here and not only in ``publish()``: otherwise a
         user who may not press Publish could reach the same rebuild by
@@ -114,9 +114,8 @@ class Measure(Document):
         self.flags.build_approval = None
         # Not inside install, migrate or a patch (#351 review): seeding the
         # defaults ran this once per Published row, each a ClickHouse apply
-        # and a full-refresh Build Approval. install.regenerate_dbt_vars
-        # rewrites the vars once, file only, at the end of install and
-        # migrate instead.
+        # and a full-refresh Build Approval. The next build reads the vars
+        # from the registry (konsol#167).
         if frappe.flags.in_install or frappe.flags.in_migrate or frappe.flags.in_patch:
             return
         action = self._schema_action()

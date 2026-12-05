@@ -1023,6 +1023,8 @@ class StartSite:
             check_after_build=lambda *a: self.fingerprint_checks.append(a) or [])
         mods = {"frappe": frappe, "konsol.airbyte_service": types.SimpleNamespace(AirbyteClient=object),
                 "konsol.orchestrator.reaper": reaper, "konsol.build_lock": build_lock,
+                # konsol#167: the build's --vars come from the registry; stubbed here
+                "konsol.dbt_config": types.SimpleNamespace(site_dbt_vars=lambda: {"dimensions": []}),
                 "konsol.close.fingerprint": fingerprint,
                 "konsol.orchestrator.api": api_mod if api == "stub" else None}   # None: the import fails
         saved = {m: sys.modules.get(m) for m in mods}

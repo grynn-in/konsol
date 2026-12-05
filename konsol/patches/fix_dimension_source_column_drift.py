@@ -4,8 +4,8 @@ Old fixtures seeded Dimension.source_column with the RAW ERP column name
 (CostCenter, Department, BusinessUnit). Bronze models consume the *canonical*
 staging layer, where those columns are already harmonized to
 dim_cost_center / dim_department / dim_business_unit, so `dim_select_from_source`
-emitted references to columns that don't exist and `regenerate_vars()` wrote a
-`dbt_project.yml` that failed the dbt build with ClickHouse UNKNOWN_IDENTIFIER
+emitted references to columns that don't exist and the dbt vars writer of the
+time wrote a `dbt_project.yml` that failed the dbt build with ClickHouse UNKNOWN_IDENTIFIER
 (code 47).
 
 Fixtures only reliably seed *new* sites; existing MariaDB rows persist, so this

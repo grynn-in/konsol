@@ -155,21 +155,18 @@ def test_connector_state_does_not_write_erp_sources():
     src = _read(os.path.join(APP_DIR, "dbt_config.py"))
     assert "_build_erp_sources_vars" not in src
     assert 'managed["erp_sources"]' not in src
-    assert '"erp_sources"' not in src.split("MANAGED_KEYS = (")[1].split(")")[0]
+    assert '"erp_sources"' not in src, "dbt_config passes no erp_sources var"
     cs = _read(os.path.join(APP_DIR, "config_service.py"))
     assert "def list_erp_sources" in cs
     assert "informational" in cs.lower() or "no longer drives" in cs.lower()
 
 
-def test_connector_controller_regenerates_vars():
+def test_connector_controller_writes_no_dbt_vars():
+    """konsol#167: the Connector never drove erp_sources (#139), so its save
+    and delete hooks regenerated a file for nothing. They are gone."""
     src = _read(os.path.join(APP_DIR, "pipeline", "doctype", "connector", "connector.py"))
-    assert "from konsol.dbt_config import regenerate_vars" in src
-    # Regenerate on save AND on delete — but delete must use after_delete (runs
-    # after the row is gone), NOT on_trash (runs before, would keep the deleted
-    # connector's erp_type in erp_sources).
-    assert "def on_update" in src and "def after_delete" in src
-    assert "def on_trash" not in src
-    assert "regenerate_vars()" in src
+    assert "dbt_config" not in src and "regenerate" not in src
+    assert "def on_update" not in src and "def after_delete" not in src and "def on_trash" not in src
     assert "dbt_adapter_prefix" in src
 
 

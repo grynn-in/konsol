@@ -196,6 +196,13 @@
       "read_only": 1
     },
     {
+      "fieldname": "dbt_vars",
+      "fieldtype": "Code",
+      "label": "dbt Vars",
+      "description": "The site's declared dimensions, trial-balance measures and fiscal calendar this build was passed as --vars (konsol#167): the declaration at build time, on the record.",
+      "read_only": 1
+    },
+    {
       "fieldname": "error_message",
       "fieldtype": "Long Text",
       "label": "Error Message",

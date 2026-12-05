@@ -3,7 +3,7 @@
 Saves validate measures/dimensions against the Published registries and keep
 the hidden `measures`/`dimensions` JSON fields in sync from the child tables so
 existing consumers (api.py, schema_apply.py) work unchanged. Use Publish /
-Unpublish to apply schema (ClickHouse DDL + dbt source) and trigger a rebuild.
+Unpublish to apply schema (ClickHouse DDL) and trigger a rebuild.
 """
 import json
 import re
@@ -134,7 +134,7 @@ class Dataset(Document):
 
     @frappe.whitelist()
     def publish(self):
-        """Publish this fact: apply schema (DDL + dbt source) + trigger rebuild."""
+        """Publish this fact: apply schema (ClickHouse DDL) + trigger rebuild."""
         check_epm_admin()
         self.status = "Published"
         self.save()

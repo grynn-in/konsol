@@ -1,4 +1,10 @@
-"""TDD tests for konsol.dbt_config — dbt_project.yml vars regenerator."""
+"""konsol.dbt_config: the site's dbt vars, read from the registry.
+
+konsol#167, option A (decided by Deepak Pai, 27 Nov 2026): the module used to
+splice these values into dbt_project.yml; it now returns them for
+konsol.build_command to pass as --vars. test_167_site_vars_build_input.py pins
+the build side; these tests pin what the reader returns.
+"""
 import ast
 import importlib.util
 import os
@@ -7,10 +13,6 @@ import types
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DBT_CONFIG_PATH = os.path.join(APP_DIR, "dbt_config.py")
-DBT_PROJECT_PATH = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(APP_DIR)))),
-    "open_epm", "dbt_project", "dbt_project.yml"
-)
 
 
 def _load():
@@ -33,159 +35,52 @@ def _load():
 
 
 def test_dbt_config_module_exists():
-    """dbt_config.py must exist."""
     assert os.path.exists(DBT_CONFIG_PATH)
 
 
-def test_dbt_config_has_regenerate_vars():
-    """Must expose regenerate_vars() function."""
+def test_dbt_config_exposes_site_dbt_vars_and_no_file_writer():
     with open(DBT_CONFIG_PATH) as f:
         tree = ast.parse(f.read())
     func_names = [n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]
-    assert "regenerate_vars" in func_names
+    assert "site_dbt_vars" in func_names
+    assert "print_site_dbt_vars" in func_names, "what a deploy script calls through bench execute"
+    for gone in ("regenerate_vars", "regenerate_model_domains", "_apply_model_domains",
+                 "render_model_domains", "render_managed_vars", "splice_managed_block"):
+        assert gone not in func_names, gone
 
 
-def test_dbt_config_reads_yaml():
-    """Must import yaml for YAML handling."""
+def test_dbt_config_reads_the_registry_not_a_file():
     with open(DBT_CONFIG_PATH) as f:
         content = f.read()
-    assert "yaml" in content.lower()
+    assert '"Dimension"' in content and '"Measure"' in content and '"Fiscal Period"' in content
+    assert '"Dataset"' in content, "the trial-balance Dataset names the measures at the GL grain"
+    assert '"Build Model"' not in content, "Build Model mirrors the committed tags; nothing renders it"
+    assert "dbt_project_path" not in content and "open(" not in content, "no path to the file, no file"
 
 
-def test_dbt_config_preserves_non_vars():
-    """F3: preservation is structural now — the writer splices ONLY the
-    marker-delimited region, so everything else survives byte for byte (the
-    old _merge_vars_into_yaml round-tripped the whole file and stripped every
-    comment)."""
+def test_site_dbt_vars_orders_its_keys_stably():
+    """The rendered payload is one log line and the Build Approval's record;
+    the same declaration must render the same text."""
     m = _load()
-    render_managed_vars, splice_managed_block = (
-        m.render_managed_vars, m.splice_managed_block)
-
-    doc = (
-        "name: open_epm\n"
-        "# hand comment\n"
-        "vars:\n"
-        "  erp_sources:\n"
-        "  - d365_fo\n"
-        + render_managed_vars({"dimensions": [{"name": "old_dim"}]})
-        + "\nmodels:\n  open_epm:\n    gold:\n      +schema: gold\n"
-    )
-    out = splice_managed_block(
-        doc, render_managed_vars({"dimensions": [{"name": "new_dim"}]}))
-    assert "new_dim" in out and "old_dim" not in out
-    assert "# hand comment" in out
-    assert "+schema: gold" in out
-    assert "erp_sources" in out
-
-def test_dbt_config_round_trip():
-    """Re-splice the real dbt_project.yml's own managed vars: the file must come
-    back parseable, with everything outside the markers byte-identical.
-
-    Replaces the _merge_vars_into_yaml round-trip test — F3 deleted that
-    function, so this test could only ever ImportError (where a dbt_project
-    exists) or return early (everywhere else).
-    """
-    if not os.path.exists(DBT_PROJECT_PATH):
-        return  # dbt_project lives on the Frappe host only
-
-    import yaml
-    m = _load()
-
-    with open(DBT_PROJECT_PATH) as f:
-        text = f.read()
-    if m.MANAGED_BEGIN not in text:
-        return  # a checkout predating the managed region
-
-    original = yaml.safe_load(text)
-    managed = {k: original["vars"][k]
-               for k in m.MANAGED_KEYS if k in original.get("vars", {})}
-
-    out = m.splice_managed_block(text, m.render_managed_vars(managed))
-    assert out is not None
-
-    result = yaml.safe_load(out)
-    assert result["name"] == original["name"]
-    assert result.get("models") == original.get("models")
-    # Hand-owned vars survive — the whole point of the surgical writer.
-    assert result["vars"].get("erp_sources") == original["vars"].get("erp_sources")
-    assert result["vars"].get("cluster_enabled") == original["vars"].get("cluster_enabled")
-    # And literally nothing outside the markers moved.
-    assert out.split(m.MANAGED_BEGIN)[0] == text.split(m.MANAGED_BEGIN)[0]
-    assert out.split(m.MANAGED_END)[-1] == text.split(m.MANAGED_END)[-1]
+    m._build_dimensions_vars = lambda: [{"name": "dim_a"}]
+    m._build_measures_vars = lambda: [{"name": "period_net_amount"}]
+    m._build_fiscal_vars = lambda: {"fiscal_quarter_mapping": {1: "Q1"}, "fiscal_half_mapping": {1: "H1"},
+                                    "fiscal_extra_periods": [{"period": 0}]}
+    assert list(m.site_dbt_vars()) == ["dimensions", "base_measures", "fiscal_extra_periods",
+                                       "fiscal_quarter_mapping", "fiscal_half_mapping"]
 
 
-# --- Gold model -> domain tags ---
-
-def test_dbt_config_has_regenerate_model_domains():
-    """Must expose regenerate_model_domains() and the pure _apply_model_domains()."""
-    with open(DBT_CONFIG_PATH) as f:
-        tree = ast.parse(f.read())
-    func_names = [n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]
-    assert "regenerate_model_domains" in func_names
-    # F3: the whole-file rewriter (_apply_model_domains + yaml.dump) is gone;
-    # domains render into their own marker region.
-    assert "_apply_model_domains" not in func_names
-    assert "render_model_domains" in func_names
-
-
-def test_regenerate_model_domains_reads_build_model_doctype():
-    """regenerate_model_domains must source the mapping from the Build Model doctype."""
+def test_build_measures_vars_no_longer_swallows_the_refusal():
+    """konsol#230 condition 2 under konsol#167: with the file writer, a missing
+    base_measures key was visible in dbt_project.yml; as build input a missing
+    key would fall back to the committed product defaults. So the refusal
+    propagates and the build fails with the message instead."""
     with open(DBT_CONFIG_PATH) as f:
         content = f.read()
-    assert '"Build Model"' in content
-
-
-def test_render_model_domains_tags_and_refusal():
-    """F3 replacement for the _apply_model_domains tests: rendering produces
-    the same +tags contract, and a file without markers is REFUSED rather than
-    rewritten."""
-    m = _load()
-
-    out = m.render_model_domains({"gold_x": "consolidation"})
-    assert "+tags: ['gold', 'domain:consolidation']" in out
-    assert m.splice_managed_block(
-        "models: {}", out,
-        begin=m.MANAGED_DOMAINS_BEGIN, end=m.MANAGED_DOMAINS_END) is None
-
-
-def test_regenerate_model_domains_refuses_unsafe_names():
-    """A Build Model name that would break out of its YAML scalar must stop the
-    write, not corrupt dbt_project.yml."""
-    src = open(DBT_CONFIG_PATH).read()
-    body = src.split("def regenerate_model_domains")[1]
-    assert "except UnsafeDomainMapping" in body
-    assert "return" in body.split("except UnsafeDomainMapping")[1]
-
-
-
-
-def test_regenerate_vars_writes_an_empty_dimensions_list(tmp_path):
-    """A site that declares no Dimension must get `dimensions: []`, never a
-    missing key: konsolidat's macros iterate `var('dimensions')`, and a missing
-    key makes it None, so `dbt parse` dies with "'NoneType' object is not
-    iterable" in stg_gl_entries (found 8 Nov 2026 on the first zero-dimension
-    site, demo-ext-simple; the repo's committed block hid it with example
-    dimensions). konsol#482."""
-    import yaml
-    m = _load()
-    project = tmp_path / "dbt_project.yml"
-    project.write_text(
-        "name: open_epm\nvars:\n  erp_sources: [d365_fo]\n"
-        + m.MANAGED_BEGIN + "\n"
-        + "  dimensions:\n  - name: dim_cost_center\n    source_column: dim_cost_center\n"
-        + m.MANAGED_END + "\n"
-    )
-    m._get_dbt_project_path = lambda: str(project)
-    m._build_dimensions_vars = lambda: []
-    m._build_measures_vars = lambda: [{"name": "period_net_amount", "expression": "sum(debit_amount) - sum(credit_amount)"}]
-    m._build_fiscal_vars = lambda: {}
-
-    m.regenerate_vars()
-
-    result = yaml.safe_load(project.read_text())
-    assert result["vars"]["dimensions"] == []
-    assert result["vars"]["erp_sources"] == ["d365_fo"]
-    assert result["vars"]["base_measures"][0]["name"] == "period_net_amount"
+    tree = ast.parse(content)
+    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_build_measures_vars")
+    handlers = [h for n in ast.walk(fn) if isinstance(n, ast.Try) for h in n.handlers]
+    assert not handlers, "no except around _trial_balance_measure_names()"
 
 
 def test_ownership_exit_journal_is_a_consolidation_build_model():
