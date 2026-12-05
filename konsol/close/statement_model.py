@@ -68,6 +68,8 @@ SECTIONS = (PL, BS)
 #: literal 'UNBALANCED'). Decided konsol#348 S5-Q3 (a): its own bucket and
 #: Balance Sheet line, counted in the residual. Actuals rows never carry it.
 UNBALANCED = "unbalanced"
+#: The plug's literal ``main_account``, whatever the row's adjustment type.
+UNBALANCED_ACCOUNT = "UNBALANCED"
 #: The literal account the translation difference posts on (not a chart code).
 CTA_ACCOUNT = "CTA"
 
@@ -210,7 +212,9 @@ def heading_amounts(rows, accounts, keys, minor_unit):
         if row.get("adjustment_type") == "cta" or code == CTA_ACCOUNT:
             cta_total += amount
             continue
-        if row.get("adjustment_type") == UNBALANCED:
+        # The plug's literal account decides too: the exit layer posts its
+        # reversal on 'UNBALANCED' as ownership_exit.
+        if row.get("adjustment_type") == UNBALANCED or code == UNBALANCED_ACCOUNT:
             unbalanced_total += amount
             continue
 

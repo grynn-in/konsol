@@ -384,7 +384,8 @@ def unbalanced_drill(rows, keys, allowed, minor_unit, cycle=None, statement_line
     per entity (konsol#348 S5 K8; S5-Q3 a).
 
     ``rows`` are the budget's entity-grain rows (``drill``'s shape); only
-    those with ``adjustment_type == "unbalanced"`` and a key in ``keys``
+    those with ``adjustment_type == "unbalanced"`` or on the literal
+    ``UNBALANCED`` account (the exit's reversal) and a key in ``keys``
     (the BS cumulative window) count. ``allowed`` is the caller's entity
     scope (``None`` = every entity visible): entities outside it are one
     aggregate row, never named (W4-E9). Amounts stay in net-debit terms,
@@ -403,7 +404,8 @@ def unbalanced_drill(rows, keys, allowed, minor_unit, cycle=None, statement_line
 
     buckets = {}
     for row in rows:
-        if row.get("adjustment_type") != statement_model.UNBALANCED:
+        if (row.get("adjustment_type") != statement_model.UNBALANCED
+                and row.get("main_account") != statement_model.UNBALANCED_ACCOUNT):
             continue
         key = (row["fiscal_year"], row["fiscal_period"])
         if key not in keys:
