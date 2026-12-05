@@ -33,6 +33,8 @@ DEFAULT_MEASURES = {
     "actual_amount": "sum",
     "budget_amount": "sum",
     "consolidated_amount": "sum",
+    "period_end_amount": "last",
+    "ytd_amount": "last",
     "cash_flow_amount": "sum",
     "driver_value": "sum",
 }
