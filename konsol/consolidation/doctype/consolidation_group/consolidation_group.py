@@ -283,6 +283,17 @@ class ConsolidationGroup(NestedSet):
     BUDGET_POLICY_FIELDS = ("budget_exit_treatment", "partial_period_treatment",
                             "exit_gain_loss_account", "disposal_gain_loss_account", "nci_account")
 
+    def _policy_field_changed(self, field):
+        """has_value_changed, with NULL and '' the same value: a column added
+        by migrate reads NULL in the saved copy and '' on the form, and that
+        first save changes nothing the budget reads (live A/B, 5 Dec 2026)."""
+        if not self.has_value_changed(field):
+            return False
+        before = self.get_doc_before_save()
+        if before is None:
+            return True
+        return (before.get(field) or "") != (getattr(self, field, None) or "")
+
     def _request_budget_rebuild(self, method):
         """hooks.py requests the mapped "consolidation" build on every save,
         which does not rebuild the budget. When a root's policy field the
@@ -300,7 +311,7 @@ class ConsolidationGroup(NestedSet):
 
         if not is_policy_root({"data_area_id": self.data_area_id}):
             return
-        if not any(self.has_value_changed(f) for f in self.BUDGET_POLICY_FIELDS):
+        if not any(self._policy_field_changed(f) for f in self.BUDGET_POLICY_FIELDS):
             return
         # A new root with every policy field blank contributes nothing to dbt
         # or to the fingerprint; a saved root that just cleared its last field

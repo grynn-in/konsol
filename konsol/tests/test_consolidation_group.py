@@ -47,7 +47,7 @@ SELECT_OPTIONS = {
     "acquisition_costs_treatment": "Expense\nCapitalise",
     "measurement_period": "Off\n12 months",
     "bargain_purchase": "Recognise gain\nRefuse",
-    "partial_period_treatment": "Whole period\nPro-rate by days\nStub trial balance",
+    "partial_period_treatment": "\nWhole period\nPro-rate by days\nStub trial balance",
 }
 
 
@@ -148,8 +148,9 @@ def test_select_options_are_exactly_the_rule_modules():
         "measurement_period": P.MEASUREMENT_PERIODS, "bargain_purchase": P.BARGAIN,
         "partial_period_treatment": P.PARTIAL_PERIOD_TREATMENTS,
     }
+    blank_first = {"partial_period_treatment"}   # declared, never defaulted (live A/B 5 Dec 2026)
     for fn, options in allowed.items():
-        assert fields[fn]["options"].split("\n") == list(options), fn
+        assert fields[fn]["options"].split("\n") == ([""] if fn in blank_first else []) + list(options), fn
 
 
 def test_the_nine_declared_accounts_link_to_the_chart():

@@ -172,7 +172,7 @@
    "fieldname": "partial_period_treatment",
    "fieldtype": "Select",
    "label": "Partial Period Treatment",
-   "options": "Whole period\nPro-rate by days\nStub trial balance",
+   "options": "\nWhole period\nPro-rate by days\nStub trial balance",
    "depends_on": "eval:doc.is_group",
    "description": "How an acquiree's P&L enters the consolidation when control passes mid-period (P&L flow accounts only). Whole period: the acquiree's full period P&L. Pro-rate by days: period P&L x days held / days in period; assumes even accrual. Stub trial balance: the acquiree uploads a trial balance for the stub from the acquisition date. Required once the group has a Business Combination; no default. Applies to every period (not effective-dated)."
   },
