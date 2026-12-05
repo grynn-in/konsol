@@ -232,7 +232,6 @@ def _apply_schema_steps():
         "journal_dimension_columns_synced": [],
         "budget_dimension_columns_synced": [],
         "facts_created": [],
-        "sources_written": [],
         "budget_fields_synced": [],
         "build_requested": False,
         "build_approval": None,
@@ -289,11 +288,11 @@ def _apply_schema_steps():
             "schema_apply: budget dimension columns failed", frappe.get_traceback()
         )
 
-    # 3. Create ClickHouse tables + dbt sources for write-back facts
+    # 3. Create ClickHouse tables for write-back facts. No dbt source entry:
+    # konsol#167 (option A, decided by Deepak Pai, 27 Nov 2026) ended the
+    # rewrite of the dbt sources file; no shipped model read the entry.
     try:
-        created, sources = _apply_fact_tables()
-        summary["facts_created"] = created
-        summary["sources_written"] = sources
+        summary["facts_created"] = _apply_fact_tables()
     except Exception as e:
         summary["errors"].append(f"Fact tables: {str(e)}")
         frappe.log_error("schema_apply: fact tables failed", frappe.get_traceback())
@@ -527,13 +526,15 @@ def _sync_dimension_columns(table, flag):
 
 
 def _apply_fact_tables():
-    """Create ClickHouse table + dbt source for each Published, generates_source fact.
+    """Create the ClickHouse table of each Published, generates_source fact.
 
     Derived gold facts (generates_source=0) point at dbt-built tables and are
     skipped — only write-back facts (statistical / sub-ledger) are materialised
-    here. Idempotent: CREATE TABLE IF NOT EXISTS + source upsert by name.
+    here. Idempotent: CREATE TABLE IF NOT EXISTS.
 
-    Returns (facts_created, sources_written) — lists of table / source names.
+    Returns facts_created, the list of table names. The dbt project is not
+    written (konsol#167): a site-made fact table is queried through Frappe,
+    not through a dbt source nothing in the shipped project reads.
     """
     facts = frappe.get_all(
         "Dataset",
@@ -544,7 +545,7 @@ def _apply_fact_tables():
         order_by="modified desc",
     )
     if not facts:
-        return [], []
+        return []
 
     dim_types = {
         d.dimension_name: (d.cube_type or "string")
@@ -554,7 +555,6 @@ def _apply_fact_tables():
     }
 
     created = []
-    sources = []
     for fact in facts:
         if not _SAFE_TABLE_NAME.match(fact.clickhouse_table or ""):
             frappe.log_error(
@@ -598,62 +598,7 @@ def _apply_fact_tables():
             )
             continue
 
-        try:
-            if _upsert_dbt_source(fact):
-                sources.append(fact.dbt_model or fact.fact_name)
-        except Exception as e:
-            frappe.log_error(
-                f"schema_apply: dbt source upsert failed for {fact.fact_name}",
-                str(e),
-            )
-
-    return created, sources
-
-
-def _upsert_dbt_source(fact):
-    """Add the fact's table to the epm_staging source in _staging__sources.yml.
-
-    Returns True if the file was modified, False if the entry already existed or
-    the dbt project / sources file is on another host (skipped, mirrors
-    dbt_config.regenerate_vars).
-    """
-    import yaml
-
-    settings = frappe.get_single("EPM Settings")
-    base = settings.dbt_project_path or "/home/pd/open_epm/dbt_project"
-    path = f"{base}/models/staging/_staging__sources.yml"
-
-    # Table name without the schema prefix (epm_staging.fact_x -> fact_x)
-    table_name = (fact.clickhouse_table or "").split(".")[-1]
-    if not _SAFE_IDENTIFIER.match(table_name):
-        return False
-
-    try:
-        with open(path) as f:
-            doc = yaml.safe_load(f) or {}
-    except FileNotFoundError:
-        frappe.logger().warning(
-            f"_staging__sources.yml not found at {path} — skipping dbt source upsert."
-        )
-        return False
-
-    for source in doc.get("sources", []):
-        if source.get("name") != "epm_staging":
-            continue
-        tables = source.setdefault("tables", [])
-        if any(t.get("name") == table_name for t in tables):
-            return False  # already present — idempotent
-        tables.append({
-            "name": table_name,
-            "description": f"{fact.label or fact.fact_name} — write-back fact registered via Dataset",
-            "loaded_at_field": "updated_at",
-        })
-        with open(path, "w") as f:
-            yaml.dump(doc, f, default_flow_style=False, sort_keys=False,
-                      allow_unicode=True)
-        return True
-
-    return False
+    return created
 
 
 def _sync_budget_custom_fields(in_job=False):

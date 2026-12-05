@@ -157,7 +157,7 @@
       "fieldtype": "Check",
       "label": "Generates Source",
       "default": "0",
-      "description": "If set, Apply Schema creates the ClickHouse table + dbt source for this write-back fact (statistical / sub-ledger). Off for derived gold facts."
+      "description": "If set, Apply Schema creates the ClickHouse table for this write-back fact (statistical / sub-ledger). Off for derived gold facts. The dbt project is not edited (konsol#167)."
     },
     {
       "fieldname": "extra_columns",
