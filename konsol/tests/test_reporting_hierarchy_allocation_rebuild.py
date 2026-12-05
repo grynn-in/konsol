@@ -1,17 +1,14 @@
-"""konsol#657 review (MAJOR 2): a Reporting Hierarchy publish also requests the
-allocation build when the site has an approved Cost Allocation Run.
+"""konsol#657 re-review (m1): a Reporting Hierarchy publish requests the
+reporting build only; the allocation rollup follows through K10.
 
 The allocated P&L rollup (gold_cost_allocation_pnl_at_hierarchy_node) is
-domain:allocation, an isolated scope: every other build excludes it
-(build_command.isolated_excludes), so the reporting build a publish requests
-leaves the rollup on the OLD tree while konsol validates the node against the
-new one, and a new group node read 0.0 with nothing to show why. So
-ReportingHierarchy._request_rebuild requests the reporting scope as before and,
-when any Cost Allocation Run is approved (docstatus 1), the allocation scope
-too, through the same request_governed_rebuild path (a Build Approval that
-commits with the publish and enqueues after the commit; debounced per scope,
-so once per transaction). With no approved run there is nothing to rebuild and
-no second request.
+domain:allocation, an isolated scope every other build excludes. It still
+follows a tree change: when the reporting build a publish requests completes,
+konsol.tasks K10 requests the allocation build if any Cost Allocation Run is
+approved (pinned in test_build_approval_request.py). A second, direct request
+from the publish was dropped: the allocation build does not rebuild
+gold_reporting_hierarchy_closure, so with two workers it could run before the
+reporting build finished and read the old tree.
 
 Host-run: the real governed_reference.py and reporting_hierarchy.py on stub
 frappe / clickhouse / schema_lifecycle modules.
@@ -84,11 +81,11 @@ def _controller(run_approved, requests):
     return mod, doc
 
 
-def test_publish_requests_the_allocation_build_too_when_a_run_is_approved():
+def test_publish_requests_only_the_reporting_build_even_with_an_approved_run():
     requests = []
     _, doc = _controller(run_approved=True, requests=requests)
     doc._request_rebuild("Publish")
-    assert requests == [("Publish", "reporting"), ("Publish", "allocation")], requests
+    assert requests == [("Publish", "reporting")], requests
 
 
 def test_publish_requests_only_the_reporting_build_with_no_approved_run():
@@ -102,12 +99,12 @@ def test_unpublish_follows_the_same_rule():
     requests = []
     _, doc = _controller(run_approved=True, requests=requests)
     doc._request_rebuild("Unpublish")
-    assert requests == [("Unpublish", "reporting"), ("Unpublish", "allocation")], requests
+    assert requests == [("Unpublish", "reporting")], requests
 
 
-def test_the_scope_name_is_the_allocation_scope_tasks_declares():
-    src = open(os.path.join(APP_DIR, "epm", "doctype", "reporting_hierarchy", "reporting_hierarchy.py"),
-               encoding="utf-8").read()
+def test_k10_follows_a_completed_reporting_build_with_the_allocation_build():
+    """The path that does carry a tree change to the rollup."""
     tasks = open(os.path.join(APP_DIR, "tasks.py"), encoding="utf-8").read()
-    assert '_ALLOCATION_BUILD_SCOPE = "allocation"' in src
     assert 'ALLOCATION_SCOPE = "allocation"' in tasks
+    assert "doc.build_scope not in isolated_scopes()" in tasks
+    assert 'request_build_for_scope(ALLOCATION_SCOPE, "Build Approval", doc.name)' in tasks

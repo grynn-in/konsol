@@ -213,7 +213,7 @@ def _hierarchy(rows, scenarios=("ZZ_ACT", "ZZ_BUD"), currencies=("ZZC",)):
                 return ""
             key = "2026\tZZ6000" if "data_area_id" not in sql.split(" FROM ")[0] else "ZZ01\t2026\tZZ6000"
             line = f"{key}\t{sum(r['after_amount'] for r in kept)}"
-            if "groupUniqArray(currency)" in sql:
+            if "as currencies" in sql:
                 line += "\t[" + ",".join(f"'{c}'" for c in currencies) + "]"
             return line + "\n"
 
@@ -280,7 +280,7 @@ def test_a_wildcard_read_spanning_two_currencies_is_refused_naming_them():
     the fake read 875 as one number."""
     result, queries, _ = _hierarchy([{"entity": "*"}], currencies=("ZZC", "ZZD"))
     assert len(queries) == 1
-    assert "arraySort(groupUniqArray(currency)) as currencies" in queries[0], queries[0]
+    assert "arraySort(groupUniqArrayIf(currency, currency != '')) as currencies" in queries[0], queries[0]
     assert result["values"] == [None]
     assert result["errors"] == [
         "Hierarchy scenario 'allocated_pnl' at node 'ZZ_SALES' holds ZZC, ZZD for the "
@@ -295,7 +295,7 @@ def test_a_wildcard_read_in_one_currency_reads_the_number():
     result, _, _ = _hierarchy([{}], currencies=("ZZC", "ZZD"))
     assert result["errors"] == [
         "Hierarchy scenario 'allocated_pnl' at node 'ZZ_SALES' holds ZZC, ZZD for entity "
-        "'ZZ01': amounts in two currencies never sum. Name one entity."]
+        "'ZZ01': amounts in two currencies never sum. Check the entity's trial balance currencies."]
 
 
 def test_an_unknown_scenario_id_is_refused_as_on_every_table():
@@ -383,3 +383,14 @@ def test_both_hierarchy_call_sites_pass_the_axis():
     assert len(calls) == 2, len(calls)
     for call in calls:
         assert 'axis=info.get("dimension")' in call, call
+
+
+def test_a_slice_with_no_trial_balance_currency_is_not_a_second_currency():
+    """Re-review M1: gold_cost_allocation_pnl gives currency '' to an
+    entity-period slice with no trial-balance rows. '' next to the entity's
+    currency is one currency, not two: the read gives the number."""
+    result, queries, _ = _hierarchy([{}], currencies=("", "ZZC"))
+    assert not result.get("errors"), result
+    assert result["values"] == [875.0]
+    result, _, _ = _hierarchy([{"entity": "*"}], currencies=("", "ZZC"))
+    assert result["values"] == [875.0], result
