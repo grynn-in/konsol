@@ -84,6 +84,30 @@ OWNERSHIP_VALUES = (("ownership_pct", 2),)
 POLICY_FIELDS = ("budget_exit_treatment", "partial_period_treatment", "exit_gain_loss_account",
                  "disposal_gain_loss_account", "nci_account")
 POLICY_GRAIN = ("consolidation_group",) + POLICY_FIELDS
+#: The DocType labels of POLICY_FIELDS, for messages that name what is read.
+POLICY_LABELS = {"budget_exit_treatment": "budget exit treatment",
+                 "partial_period_treatment": "partial period treatment",
+                 "exit_gain_loss_account": "exit gain/loss account",
+                 "disposal_gain_loss_account": "disposal gain/loss account",
+                 "nci_account": "non-controlling interest account"}
+
+
+def policy_field_list():
+    """The policy fields by label, generated from POLICY_FIELDS: "a, b and c"."""
+    labels = [POLICY_LABELS[f] for f in POLICY_FIELDS]
+    return ", ".join(labels[:-1]) + " and " + labels[-1]
+
+
+def is_policy_root(row):
+    """The one rule for which Consolidation Group rows carry policy: a blank
+    data_area_id, whatever is_group says (dbt reads consolidation_groups so)."""
+    return not row.get("data_area_id")
+
+
+def has_policy(row):
+    """True when at least one policy field is non-blank. An all-blank row
+    contributes nothing to dbt, so it contributes nothing here."""
+    return any(row.get(f) not in (None, "") for f in POLICY_FIELDS)
 
 
 def _number(value, places, kind, row, field):
@@ -167,6 +191,6 @@ def input_fingerprint(rate_sheets, annual_inputs, entry_lines, weights, historic
         total += h
     for h in _each("ownership", ownership_links, OWNERSHIP_GRAIN, OWNERSHIP_VALUES):
         total += h
-    for h in _each("group_policy", group_policy or (), POLICY_GRAIN, ()):
+    for h in _each("group_policy", [r for r in (group_policy or ()) if has_policy(r)], POLICY_GRAIN, ()):
         total += h
     return "%s:%064x" % (VERSION, total % _MOD)

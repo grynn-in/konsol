@@ -84,14 +84,15 @@ GROUP_POLICY_FIELDS = M.POLICY_FIELDS
 
 
 def _group_policy():
-    """The group roots' policy: every Consolidation Group node that is a group
-    and names no entity (the node that carries the policy), by name.
+    """The group roots' policy: every Consolidation Group row that names no
+    entity (is_policy_root: dbt's rule, whatever is_group says) and has a
+    policy field set (has_policy), by name.
     ``budget_exit_treatment`` is added to the DocType by another task (konsol#552
     K6): a tolerant read, so a site whose column is not there yet reads it as
     '' rather than failing. A missing column is blank, never a skipped root."""
     present = [f for f in GROUP_POLICY_FIELDS if frappe.db.has_column("Consolidation Group", f)]
-    rows = _rows("Consolidation Group", {"is_group": 1}, ("name", "consolidation_group", "data_area_id") + tuple(present))
-    roots = sorted((r for r in rows if not r.get("data_area_id")), key=lambda r: r["name"])
+    rows = _rows("Consolidation Group", {}, ("name", "consolidation_group", "data_area_id") + tuple(present))
+    roots = sorted((r for r in rows if M.is_policy_root(r) and M.has_policy(r)), key=lambda r: r["name"])
     return [{"consolidation_group": r.get("consolidation_group") or "",
              **{f: (r.get(f) or "") if f in present else "" for f in GROUP_POLICY_FIELDS}} for r in roots]
 
@@ -171,15 +172,14 @@ def check_input_fingerprint(cycle):
         matches = False
         reason = "recipe"
         message = _("Budget Cycle {0}: stamped by fingerprint recipe {1}, now {2}. The recipe now also reads "
-                    "the group root's budget exit treatment, partial period treatment and exit gain/loss "
-                    "account, so the stamp cannot be compared: the Cycle reads as stale until it is "
-                    "re-approved.").format(cycle, stored.split(":", 1)[0], M.VERSION)
+                    "the group root's {3}, so the stamp cannot be compared: the Cycle reads as stale until it "
+                    "is re-approved.").format(cycle, stored.split(":", 1)[0], M.VERSION, M.policy_field_list())
     else:
         matches = False
         reason = "inputs"
         message = _("Budget Cycle {0}: an input has changed since Approve (an annual figure, an entry line, "
                     "a spread weight, the FY{1} Constant rate sheet or one of its rates, an ownership link, "
-                    "or the group root's budget exit treatment, partial period treatment or exit gain/loss "
-                    "account). Stamped {2}, now {3}.").format(cycle, doc.fiscal_year, stored, current)
+                    "or the group root's {4}). Stamped {2}, now {3}.").format(
+                        cycle, doc.fiscal_year, stored, current, M.policy_field_list())
     return {"cycle": cycle, "docstatus": int(doc.docstatus or 0), "stored": stored, "current": current,
             "matches": matches, "reason": reason, "message": message}

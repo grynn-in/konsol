@@ -67,8 +67,8 @@ _NO_FINGERPRINT_WHY = ("carries no input fingerprint, so the figures it approved
                        "Budget Cycle {cycle} and none are shown. Cancel the declaration and amend it, so that "
                        "Approve stamps the Cycle's fingerprint.")
 _RECIPE_WHY = ("names Budget Cycle {cycle}, which was approved under an earlier fingerprint recipe, so its "
-               "inputs cannot be compared and none of the figures are shown. The Cycle must be re-approved to "
-               "show them again.")
+               "inputs cannot be compared and none of the figures are shown. Review the Cycle; to approve it "
+               "under the current recipe, cancel and amend the Cycle and the declaration.")
 
 
 def sentence(state, **context):

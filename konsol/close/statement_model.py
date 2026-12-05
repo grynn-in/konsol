@@ -165,9 +165,11 @@ def heading_amounts(rows, accounts, keys, minor_unit):
         or posted to a heading (``is_group``); CTA and unbalanced rows are
         excluded from this bucket even though their ``main_account`` is the
         literal ``"CTA"`` / ``"UNBALANCED"``, which is never a chart code.
-      - ``cta``: the sum of rows with ``adjustment_type == "cta"``.
+      - ``cta``: the sum of rows with ``adjustment_type == "cta"`` or the
+        literal account ``CTA``.
       - ``unbalanced``: the sum of rows with ``adjustment_type ==
-        "unbalanced"`` — the budget's balancing plug
+        "unbalanced"`` or the literal account ``UNBALANCED`` (the exit layer
+        posts its reversal there) — the budget's balancing plug
         (gold_fully_consolidated_budget writes one per entity and period;
         konsol#348 S5-Q3 a). Actuals rows never carry it, so it is 0 there.
       - ``pl_total``: the Profit and Loss section sum (headings +

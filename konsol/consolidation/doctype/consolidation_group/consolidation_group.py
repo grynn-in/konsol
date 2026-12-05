@@ -293,11 +293,20 @@ class ConsolidationGroup(NestedSet):
         other). A policy root is every group node that names no entity (dbt
         reads each group code's own row with data_area_id = ''), the same
         predicate the budget fingerprint's group policy uses: a sub-group
-        counts as well as the top group. has_value_changed is True for a new
+        counts as well as the top group, and is_group does not decide.
+        has_value_changed is True for a new
         document."""
-        if not self.is_group or self.data_area_id:
+        from konsol.epm.budget_fingerprint_model import has_policy, is_policy_root
+
+        if not is_policy_root({"data_area_id": self.data_area_id}):
             return
         if not any(self.has_value_changed(f) for f in self.BUDGET_POLICY_FIELDS):
+            return
+        # A new root with every policy field blank contributes nothing to dbt
+        # or to the fingerprint; a saved root that just cleared its last field
+        # does change both.
+        if self.get_doc_before_save() is None and not has_policy(
+                {f: getattr(self, f, None) for f in self.BUDGET_POLICY_FIELDS}):
             return
         from konsol.tasks import queue_consolidation_build
 
