@@ -82,6 +82,10 @@ def test_allocated_pnl_reads_its_own_rollup_table():
     assert entry["needs_scenario_id"] is True
     # the allocation dimensions are the budget dimensions
     assert entry["in_budget_axis"] is True
+    # a wildcard read spanning two currencies is refused, never summed
+    # (review MAJOR 3; budget/forecast/variance keep the gap: konsol#751)
+    assert entry["one_currency"] is True
+    assert not any(cfg[k].get("one_currency") for k in ("actuals", "budget", "forecast", "variance"))
 
 
 def test_the_budget_axis_rule_is_declared_on_the_config_not_a_name_list():
@@ -172,9 +176,13 @@ _ROWS = [
 ]
 
 
-def _hierarchy(rows, scenarios=("ZZ_ACT", "ZZ_BUD")):
+def _hierarchy(rows, scenarios=("ZZ_ACT", "ZZ_BUD"), currencies=("ZZC",)):
     """batch_query_hierarchy over ``rows`` (dicts overriding a default
-    allocated_pnl request at node ZZ_SALES). Returns (result, [sql], [params])."""
+    allocated_pnl request at node ZZ_SALES). Returns (result, [sql], [params]).
+
+    ``currencies`` is what the fake warehouse holds under the node; it answers
+    the currencies column (ClickHouse's TabSeparated array, ``['ZZC','ZZD']``)
+    only when the SQL asks for it."""
     queries, params_seen = [], []
 
     def get_all(doctype, filters=None, pluck=None, fields=None, **kw):
@@ -203,7 +211,11 @@ def _hierarchy(rows, scenarios=("ZZ_ACT", "ZZ_BUD")):
                     or r["scenario_id"] == params["param_sid"]]
             if not kept:
                 return ""
-            return f"ZZ01\t2026\tZZ6000\t{sum(r['after_amount'] for r in kept)}\n"
+            key = "2026\tZZ6000" if "data_area_id" not in sql.split(" FROM ")[0] else "ZZ01\t2026\tZZ6000"
+            line = f"{key}\t{sum(r['after_amount'] for r in kept)}"
+            if "groupUniqArray(currency)" in sql:
+                line += "\t[" + ",".join(f"'{c}'" for c in currencies) + "]"
+            return line + "\n"
 
         hq._clickhouse_query = fake_query
         reqs = []
@@ -262,6 +274,30 @@ def test_each_measure_is_the_column_summed():
         assert f"sum({measure})" in queries[0], queries[0]
 
 
+def test_a_wildcard_read_spanning_two_currencies_is_refused_naming_them():
+    """Review MAJOR 3: a wildcard entity read groups without data_area_id, so
+    two entities in two currencies would be added together. Before the rule
+    the fake read 875 as one number."""
+    result, queries, _ = _hierarchy([{"entity": "*"}], currencies=("ZZC", "ZZD"))
+    assert len(queries) == 1
+    assert "arraySort(groupUniqArray(currency)) as currencies" in queries[0], queries[0]
+    assert result["values"] == [None]
+    assert result["errors"] == [
+        "Hierarchy scenario 'allocated_pnl' at node 'ZZ_SALES' holds ZZC, ZZD for the "
+        "entities read: amounts in two currencies never sum. Name one entity."]
+
+
+def test_a_wildcard_read_in_one_currency_reads_the_number():
+    result, queries, _ = _hierarchy([{"entity": "*"}], currencies=("ZZC",))
+    assert not result.get("errors"), result
+    assert result["values"] == [875.0]
+    # a named entity keeps its guard too (one currency per entity by rule)
+    result, _, _ = _hierarchy([{}], currencies=("ZZC", "ZZD"))
+    assert result["errors"] == [
+        "Hierarchy scenario 'allocated_pnl' at node 'ZZ_SALES' holds ZZC, ZZD for entity "
+        "'ZZ01': amounts in two currencies never sum. Name one entity."]
+
+
 def test_an_unknown_scenario_id_is_refused_as_on_every_table():
     result, queries, _ = _hierarchy([{"scenario_id": "ZZ_NOPE"}])
     assert queries == []
@@ -315,7 +351,11 @@ def test_a_required_dimension_that_is_the_hierarchy_axis_is_met_by_the_node():
             fact_name="zz_two", dimensions=json.dumps(["department", "cost_center"]),
             required_dimensions=["department", "cost_center"])
         err = api._hierarchy_dimension_error("allocated_pnl", set(), axis="department")
-        assert err and "cost_center" in err and "department" not in err.split("requires")[1].split(",")[0], err
+        # exactly the other dimension is missing: the axis is not in the list
+        assert err == (
+            "Dataset 'zz_two' requires dimension(s) cost_center, which this read does "
+            "not give. Name them in 'dimensions' with one value each, e.g. "
+            '{"dimensions": {"cost_center": "<member>"}}; a blank value is not given.'), err
         assert api._hierarchy_dimension_error(
             "allocated_pnl", {"cost_center"}, axis="department") is None
     finally:
