@@ -185,11 +185,17 @@
   "has_scenario_id": 0,
   "status": "Published",
   "generates_source": 0,
-  "grain": "One row per main_account x fiscal_period x consolidation_group (post-FX, post-elimination)",
+  "grain": "One row per main_account x fiscal_period x consolidation_group (post-FX, post-elimination), dense: every period carries a row, so the balance measures read the period-end value. It serves the three measures: consolidated_amount (movement), period_end_amount (balance), ytd_amount (year-to-date)",
   "default_measure": "consolidated_amount",
   "fact_measures": [
    {
     "measure": "consolidated_amount"
+   },
+   {
+    "measure": "period_end_amount"
+   },
+   {
+    "measure": "ytd_amount"
    }
   ]
  },

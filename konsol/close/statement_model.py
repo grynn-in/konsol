@@ -68,6 +68,8 @@ SECTIONS = (PL, BS)
 #: literal 'UNBALANCED'). Decided konsol#348 S5-Q3 (a): its own bucket and
 #: Balance Sheet line, counted in the residual. Actuals rows never carry it.
 UNBALANCED = "unbalanced"
+#: The literal account the translation difference posts on (not a chart code).
+CTA_ACCOUNT = "CTA"
 
 
 def _dec(amount):
@@ -203,7 +205,9 @@ def heading_amounts(rows, accounts, keys, minor_unit):
             )
         amount = _dec(row["amount"])
 
-        if row.get("adjustment_type") == "cta":
+        # konsol#654: the account decides, not the adjustment type. The exit,
+        # NCI and disposal journals also post on the literal 'CTA' account.
+        if row.get("adjustment_type") == "cta" or code == CTA_ACCOUNT:
             cta_total += amount
             continue
         if row.get("adjustment_type") == UNBALANCED:

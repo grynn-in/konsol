@@ -802,8 +802,8 @@ def test_actuals_payload_is_byte_identical_to_before_k5():
 # gold_budget_ownership_exits writes ``ownership_exit`` rows into the
 # consolidated budget, one of them on account ``CTA``. The statement must
 # bucket each budget row exactly as the equivalent actuals row: a chart
-# account lands under its heading; ``CTA`` is not a chart code and lands in
-# ``not_in_chart`` (only ``adjustment_type == "cta"`` is the CTA bucket).
+# account lands under its heading; a row on ``CTA`` is the CTA line whatever
+# its adjustment type (konsol#654).
 
 def _exit_rows(source):
     """The same ownership_exit row, from the actuals or the budget. Budget
@@ -838,11 +838,29 @@ def test_budget_ownership_exit_on_cta_buckets_as_actuals_do():
     actuals = M.heading_amounts(exit_on_cta, _s_accounts(), {_KEY}, minor_unit=2)
     budget = M.heading_amounts(budget_rows, _s_accounts(), {_KEY}, minor_unit=2)
 
-    # An ownership_exit on "CTA" is not the cta bucket (that is only
-    # adjustment_type "cta"); it falls into not_in_chart under its literal
-    # code, for actuals and budget alike.
-    assert actuals["not_in_chart"] == {"CTA": 7.5}
-    assert actuals["cta"] == 0.0
+    # An ownership_exit on "CTA" is the CTA line (konsol#654), for actuals
+    # and budget alike.
+    assert actuals["not_in_chart"] == {}
+    assert actuals["cta"] == 7.5
     assert budget["not_in_chart"] == actuals["not_in_chart"]
-    assert budget["cta"] == actuals["cta"] == 0.0
+    assert budget["cta"] == actuals["cta"] == 7.5
     assert budget["unbalanced"] == 1000.0
+
+
+# --- konsol#654: every row on account 'CTA' is the CTA line ---------------
+
+def test_ownership_exit_on_cta_nets_the_cta_layer_not_in_chart():
+    rows = [_row("CTA", -5.07, adjustment_type="cta"),
+            _row("CTA", 5.07, adjustment_type="ownership_exit")]
+    out = M.heading_amounts(rows, _s_accounts(), {_KEY}, minor_unit=2)
+    assert out["not_in_chart"] == {}
+    assert out["cta"] == 0.0
+
+
+def test_other_adjustment_types_on_cta_are_the_cta_line_too():
+    for adjustment_type in ("nci_attribution", "disposal"):
+        rows = [_row("CTA", -5.0, adjustment_type="cta"),
+                _row("CTA", 2.0, adjustment_type=adjustment_type)]
+        out = M.heading_amounts(rows, _s_accounts(), {_KEY}, minor_unit=2)
+        assert out["not_in_chart"] == {}, adjustment_type
+        assert out["cta"] == -3.0, adjustment_type

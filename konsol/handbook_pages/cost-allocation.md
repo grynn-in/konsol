@@ -48,7 +48,7 @@ Rates live on the rule set, in the **Rates** table, one row per step and validit
 
 A rule set with a Declared Rate rule must use **Declared Allocation Account**. The receivers are charged on that account, the sender is credited there for what it charged, and the sender's own costs stay on its own accounts. *Sender's Own Accounts* is refused for a rate rule, because a fixed charge cannot be matched to the accounts the pool was booked on.
 
-A rate sender rarely charges exactly its pool. The difference is its **absorption variance**: pool + cost received − charged. Positive means under-absorbed (it charged less than it cost), negative means over-absorbed. The variance is reported per rate sender, on the run. It is never spread to receivers.
+A rate sender rarely charges exactly its pool. The difference is its **absorption variance**: pool + cost received − charged. Positive means under-absorbed (it charged less than it cost), negative means over-absorbed. The variance is reported per rate sender in the **Cost Allocation Result** report (Absorption view; **View Result** on the approved run opens it). It is never spread to receivers.
 
 The methods treat a rate sender like this:
 
@@ -124,6 +124,23 @@ The total is conserved to the cent. Allocation never creates or loses cost.
 
 - With **Declared Allocation Account** 6999: IT and HR are relieved on 6000, and Sales and Ops receive the cost on 6999.
 - With **Freeze at Approval**: if IT's cost later becomes 1,200, a Follow Latest Data run moves to Sales 975 and Ops 585. A frozen run stays at 875 and 525, and the drift warning names the run.
+
+## Reading the result
+
+**View Result** on an approved run opens the **Cost Allocation Result** report with the run set (also under **Planning → Allocation**). It shows the lines the warehouse built for that run, in entity currency, in four views:
+
+- **By Department**: for each department, Booked (the run's accounts in the trial balance today), Sent, Received and After = Booked + Sent + Received, with a Total row. For the worked example: IT Booked 1,000, Sent −1,000, After 0; HR Booked 400, Sent −600, Received 200, After 0; Sales Received 875; Ops Received 525; Total Booked 1,400 and Total After 1,400. The total's After equals its Booked: the report shows that the cost was conserved rather than assuming it.
+- **By Account**: the same per department and account. With Declared Allocation Account 6999, IT and HR show Sent on 6000, and Sales and Ops show Received on 6999.
+- **Lines**: every line of the run: step, side (sent or received), hop (own or pass), basis, origin, sender, receiver, driver, account, coefficient and amount. HR → Sales in step 2 is two hops: HR's own 250, and 125 passed on from IT.
+- **Absorption**: for each Declared Rate sender, pool, received, charged and variance. In the rate example, IT: pool 1,000, charged 950, variance 50 (under-absorbed). A run without a rate step says so instead of showing an empty table.
+
+A draft run shows nothing yet: the allocation runs after approval. An approved run whose build has not run yet says so. A Freeze at Approval run names the time it was frozen. Booked is always today's trial balance, so if IT's cost later becomes 1,200, the frozen run shows IT After 200: the amount that moved since the freeze.
+
+The **Allocated Profit and Loss** report (under **Planning → Allocation**) shows each department's profit and loss after every approved run of a period: choose the entity, scenario, year and period. It is a tree. Each department is a row with its sums; under it, one row per account with Booked (the trial balance), Allocated (the sum of the runs' lines, live and frozen) and After = Booked + Allocated, and the runs that touched the account; then a **Profit after allocation** row, which is minus the sum of After over the department's profit-and-loss accounts, so profit reads as a positive number. Amounts are debit-positive, like the trial balance. A Total row closes the report; its Allocated is 0 when the allocation conserved the cost, and the message says so.
+
+For the worked example: IT Booked 1,000, Allocated −1,000, After 0; HR Booked 400, Allocated −400, After 0; Sales Allocated 875 and Ops 525 on account 6000. If Sales also booked revenue of 5,000 on an account no run touches, that account passes through unchanged and Sales' Profit after allocation is 4,125: 5,000 of revenue less the 875 of cost it now carries.
+
+**Year to Date** sums periods 1 to the chosen period. A department with no value on the allocation dimension shows as **Unassigned**. If the period allocates on more than one dimension, the report asks you to choose one in **Dimension**; **Member** narrows the tree to one department. A period no approved run has been built for says so instead of showing zeros, and so does an account declared Balance Sheet that a run touched: it is shown, but left out of the profit line.
 
 ## A reciprocal example
 

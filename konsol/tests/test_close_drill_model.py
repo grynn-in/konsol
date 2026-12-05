@@ -579,8 +579,8 @@ def test_with_rates_leaves_non_entity_rows_and_the_scope_aggregate_alone():
 #
 # A drill over a heading must show a budget ownership_exit row exactly as it
 # shows the actuals row: a chart-account exit is its own "Ownership exit"
-# layer under the heading, and an exit on ``CTA`` is not a leaf of any
-# heading, so the drill skips it (as the statement does) for both sources.
+# layer under the heading, and an exit on ``CTA`` drills under the CTA
+# heading (konsol#654), for both sources.
 
 def _exit_drill_rows(source):
     exit_row = [_row("4100", -200.0, "ownership_exit", "ZZA")]
@@ -604,19 +604,53 @@ def test_budget_ownership_exit_drills_into_the_same_layer_as_actuals():
     actuals = _exit_rows_of(_exit_drill("actuals", "4"))
     budget = _exit_rows_of(_exit_drill("budget", "4"))
 
-    # The layer key is the label ("Ownership exit"): _LAYER_KEY_BY_LABEL has
-    # no entry for it, so the drill row is keyed by its label.
+    # Keyed ownership_exit (_LAYER_KEY_BY_LABEL, konsol#654).
     assert len(actuals) == 1
     assert actuals[0]["entity"] is None
     assert actuals[0]["amount"] == 200.0
     assert budget == actuals
 
 
-def test_budget_ownership_exit_on_cta_drills_nowhere_as_actuals_do():
+def test_budget_ownership_exit_on_cta_drills_under_cta_as_actuals_do():
     cta_rows = lambda source: (_exit_drill_rows(source)
                                + [_row("CTA", 7.5, "ownership_exit", "ZZA")])
+    found = {}
     for source in ("actuals", "budget"):
         rows = cta_rows(source)
         line = _statement_line(rows, "3")
         result = M.drill(rows, [], _accounts(), "3", _KEYS, _declared(), None, line, minor_unit=2)
-        assert _exit_rows_of(result) == [], source
+        found[source] = _exit_rows_of(result)
+        assert len(found[source]) == 1, source
+        assert result["total"] == line["current"], source
+    assert found["budget"] == found["actuals"]
+
+
+# --- konsol#654: an ownership_exit row on CTA drills under the CTA heading --
+
+def test_ownership_exit_on_cta_drills_as_its_own_keyed_row_and_totals_match():
+    rows = _heading3_rows() + [_row("CTA", 8.0, "ownership_exit", "ZZA")]
+    line = _statement_line(rows, "3")
+    result = M.drill(rows, [], _accounts(), "3", _KEYS, _declared(), None, line, minor_unit=2)
+    exit_rows = _by_layer(result, "ownership_exit")
+    assert len(exit_rows) == 1
+    assert exit_rows[0]["label"] == "Ownership exit"
+    assert exit_rows[0]["entity"] is None
+    assert exit_rows[0]["amount"] == -8.0     # Credit side flips the sign
+    assert result["total"] == line["current"]
+    # Another heading never shows it.
+    line1 = _statement_line(rows, "1")
+    result1 = M.drill(rows, [], _accounts(), "1", _KEYS, _declared(), None, line1, minor_unit=2)
+    assert _by_layer(result1, "ownership_exit") == []
+
+
+def test_ownership_exit_on_a_chart_account_carries_the_layer_key():
+    rows = [_row("4100", -200.0, "ownership_exit", "ZZA")]
+    line = _statement_line(rows, "4")
+    result = M.drill(rows, [], _accounts(), "4", _KEYS, _declared(), None, line, minor_unit=2)
+    assert [r["layer"] for r in result["rows"]] == ["ownership_exit"]
+
+
+def test_nci_layer_row_is_keyed():
+    # konsol#654: an NCI attribution row now drills under the CTA heading;
+    # its layer key is the adjustment type, not the label text.
+    assert M._LAYER_KEY_BY_LABEL["Non-controlling interests"] == "nci_attribution"

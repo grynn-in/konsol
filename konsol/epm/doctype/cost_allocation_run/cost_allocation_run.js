@@ -1,5 +1,11 @@
 frappe.ui.form.on("Cost Allocation Run", {
 	refresh(frm) {
+		if (frm.doc.docstatus === 1) {
+			// konsol#269 option E, stage A: the Cost Allocation Result report, this run set.
+			frm.add_custom_button(__("View Result"), () => {
+				frappe.set_route("query-report", "Cost Allocation Result", { run: frm.doc.name });
+			});
+		}
 		if (frm.doc.docstatus === 0 && !frm.is_new()) {
 			if (frm.doc.status === "Draft") frm.add_custom_button(__("Compute Weights"), () => {
 				frappe.call({

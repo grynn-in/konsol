@@ -405,6 +405,33 @@ def _role_problems(layer, role, bypass, roles, user):
     return []
 
 
+def _layer_role_denials(layer):
+    """The layer's writer-role refusal for the current user, as a list."""
+    user = frappe.session.user
+    roles = set(frappe.get_roles(user))
+    bypass = user == "Administrator" or bool(BYPASS_ROLES & roles)
+    found = frappe.get_all("Budget Layer", filters={"name": layer}, fields=["name", "writer_role"],
+                           order_by="name asc", limit_page_length=0)
+    return _role_problems(layer, (found[0].writer_role or "") if found else "", bypass, roles, user)
+
+
+def entry_denials(entity, layer):
+    """The access refusals for writing a Budget Entry of `entity` and `layer`
+    that holds no line (Copy Entries From copies a source's empty entries,
+    konsol#527): the layer's writer role and the entity access check, the two
+    of plan's access rules that do not need a line. Account and dimension
+    access are judged per line, and there is none. [] when allowed; writes
+    nothing."""
+    from konsol.api import _assert_entity_access
+
+    denials = _layer_role_denials(layer)
+    try:
+        _assert_entity_access(entity)
+    except frappe.PermissionError as error:
+        denials.append(str(error))
+    return denials
+
+
 def assert_may_remove(entity, layer, rows):
     """Removing budget lines is a write to them: the layer's writer role and
     the access check on each row (entity, account, dimensions). `rows` are
@@ -412,12 +439,7 @@ def assert_may_remove(entity, layer, rows):
     naming every refusal. Writes nothing."""
     from konsol.api import _assert_budget_write_access
 
-    user = frappe.session.user
-    roles = set(frappe.get_roles(user))
-    bypass = user == "Administrator" or bool(BYPASS_ROLES & roles)
-    found = frappe.get_all("Budget Layer", filters={"name": layer}, fields=["name", "writer_role"],
-                           order_by="name asc", limit_page_length=0)
-    denials = _role_problems(layer, (found[0].writer_role or "") if found else "", bypass, roles, user)
+    denials = _layer_role_denials(layer)
     for row in rows:
         try:
             _assert_budget_write_access(dict(row, data_area_id=entity))
