@@ -94,7 +94,16 @@ The read needs to know which department, so the site declares its allocation dim
 
 A formula that leaves a required dimension out is refused, with a message naming the Dataset and the dimension; without the rule it would add every department together and look like a number. A blank value counts as not given, so the Unassigned member (rows with no value on the dimension) is read in the report, not in Excel.
 
-The account is one main account, and there is no hierarchy-node read for this word. For a department's whole profit after allocation, sum the cells over its profit-and-loss accounts; the report's "Profit after allocation" row is minus that sum, so profit reads positive. `scenarioId` names the scenario the runs were built on (the actuals scenario, normally). The fact keeps one set of rows per scenario, so a formula that leaves `scenarioId` blank is refused rather than adding the scenarios together.
+The account is one main account. For a department's whole profit after allocation, sum the cells over its profit-and-loss accounts; the report's "Profit after allocation" row is minus that sum, so profit reads positive. `scenarioId` names the scenario the runs were built on (the actuals scenario, normally). The fact keeps one set of rows per scenario, so a formula that leaves `scenarioId` blank is refused rather than adding the scenarios together.
+
+A node of a Reporting Hierarchy built on the allocation dimension reads the same way as a budget node: give the hierarchy and the node, and leave the dimension out, since the node names it. A group node is the sum of its leaf departments as the tree stood at the period's end date, one currency at a time; a leaf node reads the same number as the flat formula for that department.
+
+```
+=K.EPM("E1", 2026, 3, "6000", "", "allocated_pnl", "", "ACT", "DEPT_TREE", "Sales")
+=K.EPM("E1", 2026, 3, "6000", "", "allocated_pnl", "", "ACT", "DEPT_TREE", "Commercial")
+```
+
+The hierarchy must be built on an in_budget dimension (the allocation dimensions are the budget dimensions); a tree on any other dimension is refused by name. A blank `scenarioId` is refused here too, and so is `department=...` given beside a node of the department tree. The rollup is rebuilt by the allocation build, so a node reads the runs as of the last approved run's build.
 
 ## Reports
 

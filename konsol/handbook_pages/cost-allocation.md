@@ -150,7 +150,13 @@ The same numbers reach a workbook through the Excel add-in's `=K.EPM` with the s
 =K.EPM("E1", 2026, 3, "6000", "", "allocated_pnl", "department=Sales")
 ```
 
-For the worked example that cell reads 875: Sales' share of IT and HR. A formula that leaves the required dimension out is refused, with a message naming the Dataset and the dimension; it is never the departments added together. The Excel add-in page has the details.
+For the worked example that cell reads 875: Sales' share of IT and HR. A formula that leaves the required dimension out is refused, with a message naming the Dataset and the dimension; it is never the departments added together.
+
+A group of departments is read through a Reporting Hierarchy built on the allocation dimension: name the hierarchy and the node instead of `department=...`, and the cell reads the node's departments added together, as the tree stood at the period's end date. At a leaf the number is the flat formula's; at a group it is the sum of its leaves. The hierarchy must be built on an in_budget dimension, and `scenarioId` must be given. The Excel add-in page has the details.
+
+```
+=K.EPM("E1", 2026, 3, "6000", "", "allocated_pnl", "", "ACT", "DEPT_TREE", "Commercial")
+```
 
 ## A reciprocal example
 

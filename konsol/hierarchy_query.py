@@ -26,6 +26,9 @@ HIERARCHY_SCENARIO_CONFIG = {
         "measures": {"period_amount", "annual_amount"},
         "has_scenario_id": True,
         "has_layer": True,
+        # The hierarchy's axis must be an in_budget dimension: the rollup
+        # carries only those (validate_hierarchy_read).
+        "in_budget_axis": True,
         # The rollup holds forecast scenarios too, every approved round side
         # by side. A budget read refuses a forecast id (konsol#348 S6 review
         # B1) and, naming none, reads the year's one active budget scenario,
@@ -44,6 +47,7 @@ HIERARCHY_SCENARIO_CONFIG = {
         "measures": {"period_amount", "annual_amount"},
         "has_scenario_id": True,
         "has_layer": True,
+        "in_budget_axis": True,
         # The view is empty for a (scenario, year) with no declaration: the
         # read refuses it by name rather than read 0 (S6 review m2).
         "needs_current_forecast": True,
@@ -57,8 +61,40 @@ HIERARCHY_SCENARIO_CONFIG = {
         "has_scenario_id": True,
         "scenario_column": "budget_scenario_id",
         "needs_budget_scenario": True,
+        "in_budget_axis": True,
+    },
+    # konsol#657 option A (5 Dec 2026, under the standing rule: product,
+    # configurable, not opinionated; not Deepak Pai's own pick): the allocated
+    # P&L (konsol#269 option E, stage C) rolled up to reporting hierarchy
+    # nodes, konsolidat's gold_cost_allocation_pnl_at_hierarchy_node, built
+    # as the budget rollup is: the tree resolved per period end_date, leaves
+    # joined only where the hierarchy's dimension IS the slice's
+    # allocation_dimension, so a slice allocated on another dimension never
+    # lands on a node. Entity currency, grouped by currency, no layer.
+    "allocated_pnl": {
+        "table": "epm_gold.gold_cost_allocation_pnl_at_hierarchy_node",
+        "measures": {"booked_amount", "allocated_amount", "after_amount"},
+        "has_scenario_id": True,
+        # The allocation dimensions are the budget dimensions
+        # (get_budget_dimensions), so the axis rule is budget's.
+        "in_budget_axis": True,
+        # One set of rows per scenario (the actual and the budget runs) and no
+        # rule that picks one when the read names none: a blank scenario_id
+        # would add them together, so it is refused, as the flat read refuses
+        # it (api._scenario_needed_error, PR #656 review B2).
+        "needs_scenario_id": True,
     },
 }
+
+
+def scenario_needed_error(sc):
+    """Why a hierarchy read of ``sc`` naming no scenario_id cannot proceed
+    (konsol#657): the flat read's api._scenario_needed_error, for the rollup."""
+    return (
+        f"Hierarchy scenario '{sc}' keeps one set of rows per scenario and this "
+        f"read names none, so the scenarios would be added together. Give "
+        f"scenarioId (the scenario the rows were built on)."
+    )
 
 
 def _normalize_scenario(scenario):
@@ -243,7 +279,7 @@ def validate_hierarchy_read(hierarchy_name, node_code, scenario, on=None, on_lab
         allowed = ", ".join(sorted(HIERARCHY_SCENARIO_CONFIG))
         return None, f"Invalid scenario '{scenario}' for hierarchy mode. Allowed: {allowed}"
 
-    if sc in ("budget", "forecast", "variance"):
+    if HIERARCHY_SCENARIO_CONFIG[sc].get("in_budget_axis"):
         from konsol.epm.budget_grain import budget_dimension_names
         if info["dimension"] not in budget_dimension_names():
             return None, (
@@ -676,8 +712,13 @@ def batch_query_hierarchy(requests_list, *, allowed_entities):
                 f"Allowed: {', '.join(sorted(cfg['measures']))}"
             )
             continue
-        scenario_id = req.get("scenario_id", "")
+        scenario_id = req.get("scenario_id", "") or ""
         one_budget = bool(cfg.get("excludes_forecast"))
+        if cfg.get("needs_scenario_id") and not scenario_id:
+            # No rule picks a scenario for this table (konsol#657): refused,
+            # as the flat read of its Dataset is, never every scenario summed.
+            errors[idx] = scenario_needed_error(sc)
+            continue
         if (cfg.get("needs_budget_scenario") or one_budget) and not scenario_id:
             # No scenario named: the one active budget of the request's year.
             # The budget rollup too: it read every non-forecast scenario and
