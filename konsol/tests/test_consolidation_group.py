@@ -645,12 +645,14 @@ def _build_requests():
             sys.modules["konsol.tasks"] = saved
 
 
-def _saved_group(changed=(), parent=None):
+def _saved_group(changed=(), parent=None, new=False):
     """A group as on_update sees it: ``changed`` are the fields whose value
     differs from the saved copy (Frappe's has_value_changed)."""
     d = _root(parent_consolidation_group=parent)
     d.doctype, d.name = "Consolidation Group", "CG-ZZGRP-"
     d.has_value_changed = lambda field: field in changed
+    d.budget_exit_treatment = "Follow ownership"   # a root with a policy
+    d.get_doc_before_save = lambda: None if new else object()
     return d
 
 
@@ -687,10 +689,35 @@ def test_an_entity_node_never_requests_it():
         d = _saved_group(changed=BUDGET_POLICY_FIELDS)
         d.data_area_id = "ZZ01"
         d._request_budget_rebuild("on_update")
+    assert made == []
+
+
+def test_a_blank_entity_is_a_policy_root_whatever_is_group_says():
+    """dbt reads every row with data_area_id = '' as a policy root."""
+    with _build_requests() as made:
         e = _saved_group(changed=BUDGET_POLICY_FIELDS)
         e.is_group = 0
+        e.budget_exit_treatment = "Follow ownership"
         e._request_budget_rebuild("on_update")
+    assert len(made) == 1
+
+
+def test_a_new_group_with_every_policy_field_blank_requests_nothing():
+    """has_value_changed is True for a new document, but an all-blank row
+    contributes nothing to dbt or to the fingerprint."""
+    with _build_requests() as made:
+        d = _saved_group(changed=BUDGET_POLICY_FIELDS, new=True)
+        d.budget_exit_treatment = ""
+        d._request_budget_rebuild("on_update")
     assert made == []
+
+
+def test_clearing_the_last_policy_field_of_a_saved_root_still_requests_it():
+    with _build_requests() as made:
+        d = _saved_group(changed=("budget_exit_treatment",))
+        d.budget_exit_treatment = ""
+        d._request_budget_rebuild("on_update")
+    assert len(made) == 1
 
 
 def test_a_sub_group_policy_change_requests_it_too():

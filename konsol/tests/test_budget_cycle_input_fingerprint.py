@@ -460,6 +460,15 @@ def test_the_reader_takes_the_policy_of_every_group_node_without_an_entity(env):
                                               "disposal_gain_loss_account", "nci_account"}
 
 
+def test_the_reader_skips_blank_policy_roots_and_takes_a_non_group_blank_entity_row(env):
+    rows = env.tables["Consolidation Group"]
+    rows.append({"name": "CG-ZZSUB-", "consolidation_group": "ZZSUB", "data_area_id": "", "is_group": 1})
+    rows.append({"name": "CG-ZZNG-", "consolidation_group": "ZZNG", "data_area_id": "", "is_group": 0,
+                 "nci_account": "3500"})
+    got = [r["consolidation_group"] for r in env.reader.read_inputs(env.cycle())["group_policy"]]
+    assert got == ["ZZGRP", "ZZNG"], "blank ZZSUB adds nothing; a blank-entity row counts whatever is_group says"
+
+
 def test_a_missing_budget_exit_column_reads_as_blank(env, monkeypatch):
     # konsol#552 K6: the field is added to the DocType by another task; until it lands the column is absent.
     monkeypatch.setattr(sys.modules["frappe"].db, "has_column", lambda dt, col: col != "budget_exit_treatment")

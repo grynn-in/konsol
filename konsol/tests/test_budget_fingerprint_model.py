@@ -319,3 +319,29 @@ def test_a_second_root_and_the_row_order():
     a, b = _root(), _root(consolidation_group="ZZOTHER")
     assert _fp(group_policy=[a, b]) == _fp(group_policy=[b, a])
     assert _fp(group_policy=[a, b]) != _fp(group_policy=[a])
+
+
+# ---- round 2: an all-blank root contributes nothing; the shared predicate ----------------
+
+def test_a_root_with_every_policy_field_blank_changes_nothing():
+    blank = {"consolidation_group": "ZZSUB", **{f: "" for f in M.POLICY_FIELDS}}
+    assert _fp(group_policy=[_root(), blank]) == _fp(group_policy=[_root()])
+    assert _fp(group_policy=[blank]) == _fp(group_policy=[])
+
+
+def test_the_policy_root_rule_is_a_blank_entity_whatever_is_group_says():
+    assert M.is_policy_root({"data_area_id": ""}) and M.is_policy_root({"data_area_id": None})
+    assert M.is_policy_root({"data_area_id": "", "is_group": 0})
+    assert not M.is_policy_root({"data_area_id": "ZZ01", "is_group": 1})
+
+
+def test_has_policy_is_any_non_blank_field():
+    assert not M.has_policy({})
+    assert not M.has_policy({f: "" for f in M.POLICY_FIELDS})
+    assert M.has_policy({"nci_account": "3500"})
+
+
+def test_the_policy_field_labels_are_listed_from_the_fields():
+    assert set(M.POLICY_LABELS) == set(M.POLICY_FIELDS)
+    text = M.policy_field_list()
+    assert all(M.POLICY_LABELS[f].lower() in text.lower() for f in M.POLICY_FIELDS)

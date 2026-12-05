@@ -226,6 +226,7 @@ def test_a_recipe_change_says_to_re_approve_not_that_inputs_changed():
     assert out["state"] == M.INPUTS_CHANGED
     assert out["layers"] is None
     assert "earlier fingerprint recipe" in out["message"], out["message"]
-    assert "re-approved" in out["message"], out["message"]
+    assert "re-approved" not in out["message"], out["message"]
+    assert "cancel and amend the Cycle and the declaration" in out["message"], out["message"]
     assert "whose inputs have changed" not in out["message"], out["message"]
     assert "#" not in out["message"].replace(f"#{CYCLE}", "")
