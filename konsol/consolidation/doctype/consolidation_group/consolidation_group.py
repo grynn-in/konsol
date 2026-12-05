@@ -290,9 +290,12 @@ class ConsolidationGroup(NestedSet):
         EPM Fiscal Year's status move uses (queue_consolidation_build with a
         scope: a job after the commit, its job_id carrying the scope, and a
         Build Approval debounced per scope, so neither request swallows the
-        other). The root is the node with no parent; policy is declared only
-        there. has_value_changed is True for a new document."""
-        if self.parent_consolidation_group:
+        other). A policy root is every group node that names no entity (dbt
+        reads each group code's own row with data_area_id = ''), the same
+        predicate the budget fingerprint's group policy uses: a sub-group
+        counts as well as the top group. has_value_changed is True for a new
+        document."""
+        if not self.is_group or self.data_area_id:
             return
         if not any(self.has_value_changed(f) for f in self.BUDGET_POLICY_FIELDS):
             return
