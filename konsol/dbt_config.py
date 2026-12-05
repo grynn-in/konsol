@@ -432,7 +432,13 @@ def regenerate_model_domains():
         return
 
     mapping, skipped = split_known_models(_build_model_domain_mapping(), path)
-    if skipped:
+    flags = getattr(frappe, "flags", None)
+    printed = getattr(flags, "konsol_domain_skip_printed", None) if flags is not None else None
+    if skipped and printed != skipped:
+        if flags is not None:
+            # Once per request: fixture import re-saves every Build Model row,
+            # and each on_update regenerates (67 lines in one migrate, live test r2).
+            flags.konsol_domain_skip_printed = list(skipped)
         # Printed, not logged: frappe.logger() drops .warning unless DEV_SERVER
         # (live test, 5 Dec 2026). Migrate shows stdout, as for konsol's other
         # migrate messages; the return value lets a caller report it too.
