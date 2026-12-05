@@ -759,6 +759,9 @@ KONSOLIDAT_ALLOCATION_LINES = [
     # konsol#269 option E, stage B: each department's P&L after allocation
     "      gold_cost_allocation_pnl:",
     "        +tags: ['gold', 'domain:allocation']",
+    # konsol#269 option E, stage C: the view K.EPM reads the allocated P&L from
+    "      gold_cost_allocation_pnl_fact:",
+    "        +tags: ['gold', 'domain:allocation']",
 ]
 
 
