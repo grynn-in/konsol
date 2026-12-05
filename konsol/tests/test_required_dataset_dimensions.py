@@ -36,6 +36,7 @@ def _load_api(get_all=None):
     fake.ValidationError = _ValidationError
     fake.PermissionError = type("PermissionError", (Exception,), {})
     fake.logger = lambda: types.SimpleNamespace(warning=lambda *a, **k: None)
+    fake.local = types.SimpleNamespace()  # one request's memo (review m2)
     if get_all is not None:
         fake.get_all = get_all
     utils = types.ModuleType("frappe.utils")
@@ -212,6 +213,18 @@ def test_get_fact_by_scenario_attaches_them_too():
     api = _load_api(get_all)
     assert api._get_fact_by_scenario("allocated_pnl").required_dimensions == ["department"]
     assert api._get_fact(scenario="allocated_pnl").required_dimensions == ["department"]
+
+
+def test_the_child_lookup_is_made_once_per_request_and_dataset():
+    # PR #656 review m2: epm_batch resolves the Dataset per row, so the
+    # required rows are memoised on frappe.local for the request.
+    get_all, calls = _site(["department"], [{"dimension": "department", "required": 1}])
+    api = _load_api(get_all)
+    for _ in range(3):
+        assert api._get_fact(fact="allocated_pnl").required_dimensions == ["department"]
+    assert api._get_fact_by_scenario("allocated_pnl").required_dimensions == ["department"]
+    assert [d for d, _ in calls].count("Dataset Dimension") == 1, calls
+    assert [d for d, _ in calls].count("Dataset") == 4
 
 
 def test_a_dataset_declaring_no_dimension_costs_no_child_lookup():

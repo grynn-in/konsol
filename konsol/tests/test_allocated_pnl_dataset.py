@@ -25,11 +25,13 @@ STUB = os.path.join(APP_DIR, "tests", "read_path_stub.py")
 TABLE = "epm_gold.gold_cost_allocation_pnl_fact"
 MODEL = "gold_cost_allocation_pnl_fact"
 
-#: measure -> (expression, label), the contract's three
+#: measure -> (expression, label), the contract's three. The read path
+#: aggregates the column named after the measure (PR #656 review B1), so the
+#: view exposes these names as columns and the expression says so.
 PNL_MEASURES = {
-    "booked_amount": ("sum(booked)", "Booked"),
-    "allocated_amount": ("sum(allocated)", "Allocated"),
-    "after_amount": ("sum(after)", "After Allocation"),
+    "booked_amount": ("sum(booked_amount)", "Booked"),
+    "allocated_amount": ("sum(allocated_amount)", "Allocated"),
+    "after_amount": ("sum(after_amount)", "After Allocation"),
 }
 
 

@@ -32,6 +32,14 @@ def test_excel_page_section_declares_the_dimension_and_shows_a_formula():
     assert "refused" in section  # a read naming no dimension
 
 
+def test_excel_page_says_scenario_id_is_required_not_summed():
+    # PR #656 review B2: a blank scenarioId is refused, never every scenario added up.
+    section = _section(_page("excel-addin"))
+    assert "`scenarioId`" in section and "refused" in section.split("`scenarioId`", 1)[1]
+    assert "as an actuals read does" not in section
+    assert "reads every scenario" not in section
+
+
 def test_excel_page_lists_allocated_pnl_among_the_scenario_words():
     page = _page("excel-addin")
     words = page.split("`scenario` is a word that picks what to read", 1)[1].split("\n", 1)[0]
