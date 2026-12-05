@@ -444,7 +444,8 @@ def test_the_group_root_carries_its_policy_and_declared_accounts():
         "disposal_gain_loss_account String DEFAULT '', disposal_proceeds_account String DEFAULT '', "
         "goodwill_amortisation_expense_account String DEFAULT '', "
         "acquisition_costs_account String DEFAULT '', partial_period_treatment String DEFAULT '', "
-        "exit_gain_loss_account String DEFAULT '', budget_exit_treatment String DEFAULT '') "
+        "exit_gain_loss_account String DEFAULT '', budget_exit_treatment String DEFAULT '', "
+        "materiality_floor Float64 DEFAULT 0) "
         "ENGINE = MergeTree ORDER BY (consolidation_group, data_area_id)")
     assert m._ADDED_COLUMNS[table] == [
         ("ic_difference_account", "String DEFAULT ''"),
@@ -469,6 +470,9 @@ def test_the_group_root_carries_its_policy_and_declared_accounts():
         ("partial_period_treatment", "String DEFAULT ''"),
         ("exit_gain_loss_account", "String DEFAULT ''"),
         ("budget_exit_treatment", "String DEFAULT ''"),
+        # konsolidat#209 option B: the root's declared materiality floor; 0 = blank,
+        # half the reporting currency's minor unit applies. Last.
+        ("materiality_floor", "Float64 DEFAULT 0"),
     ]
 
 

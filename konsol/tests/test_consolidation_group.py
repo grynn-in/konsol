@@ -35,9 +35,11 @@ NEW_COLUMNS = (
 ) + tuple(f for f in P.ACCOUNT_FIELDS if f != "exit_gain_loss_account") + (
     # konsolidat#171: added after the accounts, where _ADDED_COLUMNS puts it on
     # an existing table, so a fresh table and an upgraded one have the same
-    # column order. konsolidat#335 then appends exit_gain_loss_account, and
-    # konsol#552 budget_exit_treatment last.
+    # column order. konsolidat#335 then appends exit_gain_loss_account,
+    # konsol#552 budget_exit_treatment, and konsolidat#209 the declared
+    # materiality floor last.
     "partial_period_treatment", "exit_gain_loss_account", "budget_exit_treatment",
+    "materiality_floor",
 )
 
 SELECT_OPTIONS = {
@@ -564,18 +566,19 @@ def test_partial_period_treatment_has_no_default_and_says_what_each_value_does()
         assert text in desc, text
 
 
-def test_partial_period_treatment_is_the_third_to_last_warehouse_column():
-    assert NEW_COLUMNS[-3] == "partial_period_treatment"
-    assert _ddl_columns("epm_gold.consolidation_groups")[-3] == "partial_period_treatment"
+def test_partial_period_treatment_is_the_fourth_to_last_warehouse_column():
+    """konsolidat#335, konsol#552 and konsolidat#209 each appended one column after it."""
+    assert NEW_COLUMNS[-4] == "partial_period_treatment"
+    assert _ddl_columns("epm_gold.consolidation_groups")[-4] == "partial_period_treatment"
     assert _source().count('"partial_period_treatment": "partial_period_treatment"') == 1
 
 
-def test_exit_gain_loss_account_is_declared_optional_and_the_second_to_last_warehouse_column():
+def test_exit_gain_loss_account_is_declared_optional_and_the_third_to_last_warehouse_column():
     """konsolidat#335: the account an Ownership Period's bare end posts to. Not
     reqd here (konsol#K2 adds the conditional requirement); may equal the
-    disposal account."""
-    assert NEW_COLUMNS[-2] == "exit_gain_loss_account"
-    assert _ddl_columns("epm_gold.consolidation_groups")[-2] == "exit_gain_loss_account"
+    disposal account. konsol#552 and konsolidat#209 appended one column each."""
+    assert NEW_COLUMNS[-3] == "exit_gain_loss_account"
+    assert _ddl_columns("epm_gold.consolidation_groups")[-3] == "exit_gain_loss_account"
     assert _source().count('"exit_gain_loss_account": "exit_gain_loss_account"') == 1
     assert P.ACCOUNT_FIELDS[-1] == "exit_gain_loss_account"
     assert P.LABELS["exit_gain_loss_account"] == "Exit Gain/Loss Account"
@@ -613,11 +616,69 @@ def test_save_refuses_as_approved_scope_line_by_its_sentence():
                  'Budget Exit Treatment "As approved, scope line" is not built yet')
 
 
-def test_budget_exit_treatment_is_the_last_warehouse_column():
-    """konsol#552 K3: last in the column map, the DDL and _ADDED_COLUMNS."""
-    assert NEW_COLUMNS[-1] == "budget_exit_treatment"
-    assert _ddl_columns("epm_gold.consolidation_groups")[-1] == "budget_exit_treatment"
+def test_materiality_floor_is_the_last_warehouse_column():
+    """konsolidat#209 option B (Deepak Pai, 27 Nov 2026): the root's declared floor
+    is last in the column map, the DDL and _ADDED_COLUMNS; konsol#552 K3's
+    budget_exit_treatment moves to second to last."""
+    assert NEW_COLUMNS[-1] == "materiality_floor"
+    assert NEW_COLUMNS[-2] == "budget_exit_treatment"
+    cols = _ddl_columns("epm_gold.consolidation_groups")
+    assert cols[-1] == "materiality_floor" and cols[-2] == "budget_exit_treatment"
+    assert _source().count('"materiality_floor": "materiality_floor"') == 1
     assert _source().count('"budget_exit_treatment": "budget_exit_treatment"') == 1
+
+
+# --- konsolidat#209: the group's materiality floor ----------------------------
+
+def test_materiality_floor_is_declared_on_the_root_without_default():
+    """konsolidat#209 (policy Deepak Pai, 18 Sep 2026; mechanism option B,
+    27 Nov 2026): a Float on the group's node without an entity, beside the
+    intercompany tolerance it must not overload, no default. Blank means half
+    the smallest unit of the reporting currency, which the help text says."""
+    names = [f["fieldname"] for f in _meta()["fields"]]
+    assert names.index("materiality_floor") == names.index("ic_difference_tolerance") + 1
+    assert names.index("materiality_floor") < names.index("tab_policy")
+    f = _fields()["materiality_floor"]
+    assert f["fieldtype"] == "Float"
+    assert f["label"] == "Materiality Floor"
+    # read where consolidation reads the reporting currency: the node with no entity
+    assert f["depends_on"] == "eval:!doc.data_area_id"
+    assert "default" not in f and not f.get("reqd")
+    for phrase in ("konsolidat#209", "reporting currency", "Leave blank", "half the smallest unit",
+                   "ISO Currency", "gold_materiality_floor", "zero-decimal", "three-decimal"):
+        assert phrase in f["description"], phrase
+
+
+def _floor_refused(d, needle):
+    try:
+        d._validate_materiality_floor()
+    except Refused as e:
+        assert needle in str(e), str(e)
+        return
+    raise AssertionError(f"not refused: {needle}")
+
+
+def test_a_materiality_floor_belongs_to_the_group_node_without_an_entity():
+    """The warehouse reads the floor from the root row (data_area_id = ''),
+    as it does the reporting currency and the intercompany settings; a value
+    anywhere else would be ignored silently, so it is refused there."""
+    _root(materiality_floor=0.5)._validate_materiality_floor()
+    _root(materiality_floor=0)._validate_materiality_floor()
+    _root(materiality_floor=None)._validate_materiality_floor()
+    # an entity row, and a group node that also carries an entity
+    _root(is_group=0, data_area_id="ZZA", materiality_floor=0)._validate_materiality_floor()
+    _floor_refused(_root(is_group=0, data_area_id="ZZA", materiality_floor=0.5), "node without an entity")
+    _floor_refused(_root(is_group=1, data_area_id="ZZA", materiality_floor=0.5), "node without an entity")
+
+
+def test_a_negative_materiality_floor_is_refused():
+    _floor_refused(_root(materiality_floor=-0.01), "cannot be negative")
+
+
+def test_validate_runs_the_materiality_floor_check():
+    src = _source()
+    assert "self._validate_materiality_floor()" in src
+    assert src.index("def validate(self):") < src.index("self._validate_materiality_floor()")
 
 
 # --- konsol#552 K7: a root's budget policy also requests the scenarios build --
