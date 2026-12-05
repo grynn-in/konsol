@@ -343,3 +343,76 @@ def test_committed_domain_reads_the_repo_tags(tmp_path):
     assert committed_domain("gold_y", str(tmp_path)) is None, "no domain: tag"
     assert committed_domain("gold_z", str(tmp_path)) is None, "not in the file"
     assert committed_domain("gold_x", str(tmp_path / "nowhere")) is None, "file unreadable: unknown, not wrong"
+
+
+# --- a declaration that cannot be read ends the Assertion Run, not blocks it
+
+def test_a_failing_site_vars_ends_the_assertion_run_as_error_with_the_message():
+    """Review of #745: _site_vars_argv() ran outside the try, after the run was
+    saved Running and committed. A raising site_dbt_vars (no trial-balance
+    Dataset, a DB error) left the run at Running: twenty minutes blocking
+    every governed build, and nothing written to its log. The run must end as
+    Error with the message, dbt must not start, and no stale run_results.json
+    may be read as this run's result."""
+    import contextlib
+
+    tree = ast.parse(_read(ASSERTION_RUN))
+    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "run_close_assertions")
+    saved = []
+
+    class _Doc(dict):
+        __getattr__ = dict.get
+
+        def __setattr__(self, k, v):
+            self[k] = v
+
+        def save(self, **k):
+            saved.append(self.get("status"))
+
+        def reload(self):
+            pass
+
+        def set(self, k, v):
+            self[k] = v
+
+        def append(self, field, row):
+            self.setdefault(field, []).append(row)
+
+    doc = _Doc(name="ZZ-AR-1", status="Queued", started_at=None)
+    frappe = types.SimpleNamespace()
+    frappe.db = types.SimpleNamespace(get_value=lambda *a, **k: "Queued", commit=lambda: None,
+                                      set_value=lambda *a, **k: None)
+    frappe.get_doc = lambda doctype, name: doc
+    frappe.get_single = lambda doctype: types.SimpleNamespace(dbt_project_path="/zz")
+    frappe.utils = types.SimpleNamespace(now_datetime=lambda: None)
+    frappe.logger = lambda *a, **k: types.SimpleNamespace(info=lambda *a: None, warning=lambda *a: None)
+
+    def no_vars():
+        raise RuntimeError("no Published Dataset produces gold_trial_balance, so nothing declares its measures")
+
+    def no_dbt(*a, **k):
+        raise AssertionError("dbt must not start without the site's vars")
+
+    def no_stale_results(doc, path):
+        raise AssertionError("a run that never started dbt must not read run_results.json")
+
+    ns = {
+        "frappe": frappe,
+        "subprocess": types.SimpleNamespace(Popen=no_dbt, PIPE=-1, STDOUT=-2, TimeoutExpired=TimeoutError),
+        "writing": lambda *a: contextlib.nullcontext(),
+        "WORKER_WRITER": "worker",
+        "_emit": lambda *a, **k: None,
+        "_dbt_bin": lambda: "dbt",
+        "_site_vars_argv": no_vars,
+        "_not_applicable_checks": lambda: ([], None),
+        "_log_text": lambda note, lines: "\n".join(lines),
+        "_parse_results": no_stale_results,
+    }
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), ASSERTION_RUN, "exec"), ns)
+    ns["run_close_assertions"]("ZZ-AR-1")
+
+    assert saved == ["Running", "Error"], saved
+    assert "gold_trial_balance" in (doc.log or ""), doc.log
+    assert doc.results and doc.results[0]["status"] == "Error", doc.get("results")
+    assert "gold_trial_balance" in doc.results[0]["message"]
+    assert (doc.total, doc.errored) == (1, 1)
