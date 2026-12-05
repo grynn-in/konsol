@@ -107,7 +107,9 @@ class Site:
         stubs = {
             "frappe": frappe,
             "konsol.airbyte_service": types.SimpleNamespace(AirbyteClient=object),
-            "konsol.build_command": types.SimpleNamespace(dbt_build_command=None, isolated_scopes=lambda: []),
+            "konsol.build_command": types.SimpleNamespace(dbt_build_command=None, isolated_scopes=lambda: [],
+                                                          render_dbt_vars=lambda m: "{dimensions: []}"),
+            "konsol.dbt_config": types.SimpleNamespace(site_dbt_vars=lambda: {"dimensions": []}),
             "konsol.orchestrator.reaper": _load("reaper_fr_tasks", os.path.join(APP_DIR, "orchestrator", "reaper.py")),
             "konsol.close.fingerprint": types.SimpleNamespace(check_after_build=lambda *a: []),
             "konsol.pipeline.doctype.build_approval.build_approval": types.SimpleNamespace(

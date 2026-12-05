@@ -434,6 +434,7 @@ def test_worker_saves_as_the_worker_writer():
     def no_dbt(*a, **k):
         raise OSError("no dbt on the host")
 
+    module._site_vars_argv = lambda: ["--vars", "{dimensions: []}"]  # konsol#167
     module.subprocess = types.SimpleNamespace(Popen=no_dbt, PIPE=-1, STDOUT=-2,
                                               TimeoutExpired=TimeoutError)
     module.run_close_assertions("AR-1")

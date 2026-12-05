@@ -17,8 +17,8 @@ else would).
    Dataset's ``default_measure``, a Link to it), it is unpublished (status
    Inactive, the transition Measure.unpublish makes) and deleted. Under
    ``frappe.flags.in_patch`` the Measure's own schema apply does not run;
-   ``install.regenerate_dbt_vars`` rewrites the dbt vars once at the end of
-   the migrate, from the Measures that remain.
+   the next build reads its base_measures from the Measures that remain
+   (konsol#167: the vars are build input, nothing is written at migrate).
 3. If a Dataset still uses it (a site-made Dataset's row, or any Dataset's
    ``default_measure``), the Measure stays and the Datasets
    are logged by name: a site's own semantic model is never edited silently

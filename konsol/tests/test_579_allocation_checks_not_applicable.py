@@ -87,6 +87,8 @@ def _job(approved_runs, extra_lines=()):
         "_emit": lambda name, **k: ev["emitted"].append(k.get("line")),
         "_dbt_bin": lambda: "dbt",
         "_parse_results": lambda doc, path: None,
+        # konsol#167: dbt test carries the site's --vars, read from the registry
+        "_site_vars_argv": lambda: ["--vars", "{dimensions: []}"],
     }
     fns = _functions("run_close_assertions", "_not_applicable_checks", "_log_text")
     exec(compile(ast.Module(body=fns, type_ignores=[]), AR_PY, "exec"), ns)

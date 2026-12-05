@@ -1,150 +1,30 @@
-"""dbt_project.yml vars regenerator for EPM config doctypes.
+"""The site's dbt vars: what konsol passes to every dbt run as ``--vars``.
 
-Reads Dimension, Measure, and Fiscal Period docs from Frappe and
-regenerates the vars section of dbt_project.yml, preserving all
-non-vars sections (models, seeds, paths, etc.).
+Reads the Published Dimensions, the trial-balance Dataset's Measures and the
+Fiscal Periods from Frappe and returns them as the mapping dbt's
+``var('dimensions')``, ``var('base_measures')``, ``var('fiscal_extra_periods')``,
+``var('fiscal_quarter_mapping')`` and ``var('fiscal_half_mapping')`` read.
+
+konsol#167, option A (decided by Deepak Pai, 27 Nov 2026): site configuration
+is build INPUT, never an edit of the dbt project. This module used to splice
+these values into a marker-delimited block of dbt_project.yml (and the Build
+Models' domain tags into a second block) on every publish, migrate and save:
+the deploy checkout was dirtied by a program, the shipped file differed per
+site, and the state at build time was recorded nowhere. Now
+``konsol.build_command`` renders ``site_dbt_vars()`` as one ``--vars`` payload
+on every dbt invocation konsol makes, dbt_project.yml stays repo-static with
+product defaults (``dimensions: []`` and the shipped measures and calendar),
+and konsolidat's on-run-start ``assert_dimensions_match_built`` refuses a
+hand-run build that would reshape the built columns at those defaults.
+
+``erp_sources`` is deliberately NOT here: a connector being enabled says
+nothing about its data having ever landed, so which ERPs the build trusts
+stays a deliberate, committed engineering decision in dbt_project.yml (#139).
+
+This module reads MariaDB and opens no file; it imports nothing that reaches
+ClickHouse (test_measure_published_applies_schema pins both).
 """
-import re
-
 import frappe
-import yaml
-
-
-
-def _get_dbt_project_base():
-    """Get the dbt project base dir from EPM Settings."""
-    settings = frappe.get_single("EPM Settings")
-    return settings.dbt_project_path or "/home/pd/open_epm/dbt_project"
-
-
-def _get_dbt_project_path():
-    """Get dbt_project.yml path from EPM Settings."""
-    return f"{_get_dbt_project_base()}/dbt_project.yml"
-
-
-# ---------------------------------------------------------------------------
-# Surgical vars ownership (F3)
-# ---------------------------------------------------------------------------
-# konsol owns EXACTLY these vars keys, and writes them ONLY between the marker
-# comments below. Everything outside the markers — comments, formatting,
-# erp_sources, cluster_enabled, every hand-written line — is preserved byte
-# for byte.
-#
-# The previous implementation round-tripped the whole file through
-# yaml.safe_load/yaml.dump: every comment stripped (28 -> 0, three times in
-# one day via bench migrate), keys it never owned deleted (cluster_enabled)
-# or overwritten (erp_sources, from connector state — which enabled models
-# whose raw data had never landed and broke the entire build, #139).
-#
-# erp_sources is deliberately NOT managed: a connector being enabled says
-# nothing about its data having ever landed, so which ERPs the build trusts
-# stays a deliberate, committed engineering decision.
-
-MANAGED_KEYS = ("dimensions", "base_measures", "fiscal_extra_periods",
-                "fiscal_quarter_mapping", "fiscal_half_mapping")
-MANAGED_BEGIN = "  # --- BEGIN konsol-managed vars (regenerated; do not edit by hand) ---"
-MANAGED_END = "  # --- END konsol-managed vars ---"
-
-
-def render_managed_vars(managed):
-    """Render the managed keys as a vars-indented YAML block. Pure.
-
-    An empty mapping renders as markers and nothing else. yaml.dump({}) is the
-    flow scalar "{}", which indented under ``vars:`` produces
-
-        vars:
-          erp_sources: [d365_fo]
-          {}
-
-    — a mapping value where a key is expected, so the whole dbt_project.yml
-    stops parsing (yaml.scanner.ScannerError). A site with no Published
-    Dimension, Measure or Fiscal Period hits that on its first regenerate, and
-    nothing downstream can read the file again until a human edits it.
-    """
-    if not managed:
-        return MANAGED_BEGIN + "\n" + MANAGED_END
-    text = yaml.dump(managed, default_flow_style=False, sort_keys=False,
-                     allow_unicode=True)
-    indented = "".join(
-        ("  " + line if line.strip() else line) + "\n"
-        for line in text.rstrip("\n").split("\n")
-    )
-    return MANAGED_BEGIN + "\n" + indented + MANAGED_END
-
-
-MANAGED_DOMAINS_BEGIN = "      # --- BEGIN konsol-managed model domains (regenerated; do not edit by hand) ---"
-MANAGED_DOMAINS_END = "      # --- END konsol-managed model domains ---"
-
-
-def splice_managed_block(text, rendered_block, begin=MANAGED_BEGIN, end=MANAGED_END):
-    """Replace the marker-delimited region with rendered_block. Pure.
-
-    Returns the new text, or None when the markers are absent — the caller
-    must then refuse to write. Never fabricates a region: a file without
-    markers is a file konsol does not own any part of.
-    """
-    b = text.find(begin)
-    e = text.find(end)
-    if b == -1 or e == -1 or e < b:
-        return None
-    e += len(end)
-    return text[:b] + rendered_block + text[e:]
-
-
-# A dbt model name is a file stem and a build_domain is a tag fragment; both are
-# interpolated straight into YAML here, so both are restricted to characters
-# that cannot end a scalar, open a comment or start a new key. Without this a
-# Build Model named `x: y` or `x #c` — an ordinary Frappe Data field, editable
-# by anyone who can edit Build Model — rewrites dbt_project.yml into something
-# that either fails to parse or silently re-tags other models on the next save.
-_SAFE_MODEL_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_SAFE_DOMAIN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
-
-
-class UnsafeDomainMapping(ValueError):
-    """A Build Model row cannot be rendered into YAML safely."""
-
-
-def render_model_domains(mapping):
-    """Render the gold per-model domain entries, grouped by domain. Pure.
-
-    mapping is {model_name: domain}; each entry becomes
-        <model>:\n  +tags: ['gold', 'domain:<domain>']
-    at the gold subtree's 6-space indent, with a generated header per domain
-    group. The whole region is machine-owned.
-
-    Raises UnsafeDomainMapping when a name would not survive interpolation —
-    the caller refuses to write the file rather than corrupting it.
-    """
-    for model, domain in mapping.items():
-        if not _SAFE_MODEL_NAME.match(str(model)):
-            raise UnsafeDomainMapping(
-                f"Build Model name {model!r} is not a valid dbt model name "
-                f"(letters, digits and underscore only) — dbt_project.yml NOT written."
-            )
-        if not _SAFE_DOMAIN.match(str(domain)):
-            raise UnsafeDomainMapping(
-                f"build_domain {domain!r} on model {model!r} is not a valid tag "
-                f"(letters, digits, '_', '-', '.') — dbt_project.yml NOT written."
-            )
-
-    lines = [MANAGED_DOMAINS_BEGIN]
-    by_domain = {}
-    for model, domain in mapping.items():
-        by_domain.setdefault(domain, []).append(model)
-    for domain in sorted(by_domain):
-        lines.append(f"      # --- Domain: {domain} ---")
-        for model in sorted(by_domain[domain]):
-            lines.append(f"      {model}:")
-            lines.append(f"        +tags: ['gold', 'domain:{domain}']")
-    lines.append(MANAGED_DOMAINS_END)
-    return "\n".join(lines)
-
-
-
-
-
-
 
 
 def _build_dimensions_vars():
@@ -184,8 +64,8 @@ class TrialBalanceMeasuresNotDeclared(Exception):
 
     Raised instead of quietly substituting a hardcoded set. Since konsol#230
     made Datasets retirable, a site can retire the trial-balance Dataset on
-    purpose; inventing four measures nobody declared and writing them into
-    dbt_project.yml would make that choice look like it had not been made.
+    purpose; inventing four measures nobody declared and passing them to dbt
+    would make that choice look like it had not been made.
     """
 
 
@@ -201,20 +81,18 @@ def _build_measures_vars():
     emitted here. The fact registry is the single source of truth for which
     measures live at this grain.
     """
-    try:
-        measure_names = _trial_balance_measure_names()
-    except TrialBalanceMeasuresNotDeclared as e:
-        # konsol#230 condition 2: refuse loudly, write nothing. regenerate_vars
-        # omits base_measures entirely when this is empty, so the gap is visible
-        # in dbt_project.yml and at build time instead of being papered over
-        # with four measures nobody declared.
-        frappe.logger().warning(f"konsol#230: base_measures not written — {e}")
-        print(f"konsol#230: base_measures not written — {e}")
-        return []
+    # konsol#230 condition 2: refuse loudly. _trial_balance_measure_names
+    # raises TrialBalanceMeasuresNotDeclared instead of inventing four measures
+    # nobody declared, and site_dbt_vars() lets it through: the build that
+    # asked for the vars fails with the message. With the file writer the gap
+    # was visible as a missing key in dbt_project.yml; as build input, a
+    # missing key would fall back to the committed product defaults, which is
+    # the silent substitution the decision forbids (konsol#167).
+    measure_names = _trial_balance_measure_names()
 
     # Never an empty filter: an empty measure_names used to drop the filter
     # altogether and return EVERY published measure, which is the same silent
-    # substitution by another route. _trial_balance_measure_names now raises
+    # substitution by another route. _trial_balance_measure_names raises
     # instead of returning empty, so this list is always non-empty here.
     filters = {"status": "Published", "measure_name": ["in", measure_names]}
 
@@ -328,111 +206,51 @@ def _build_fiscal_vars():
 
 
 
-def regenerate_vars():
-    """Write the konsol-managed vars into dbt_project.yml, surgically.
+def site_dbt_vars():
+    """The site's declaration as the mapping dbt's ``--vars`` takes.
 
-    Only the marker-delimited region changes; the file is otherwise preserved
-    byte for byte. Missing markers mean this konsolidat checkout predates the
-    managed region (or someone removed it) — log and do nothing, never
-    rewrite: silently reformatting an engineering config file is how three
-    migrates in one day destroyed its documentation.
+    Keys, in a stable order:
+
+    - ``dimensions``: always present, ``[]`` when the site declares none.
+      konsolidat's macros iterate ``var('dimensions')``, and a MISSING key
+      makes that None, so dbt parse dies in stg_gl_entries ("'NoneType'
+      object is not iterable"). Found on the first zero-dimension site
+      (8 Nov 2026); the committed block hid it with example dimensions
+      (konsol#482).
+    - ``base_measures``: the trial-balance Dataset's measures. Raises
+      TrialBalanceMeasuresNotDeclared when none is declared (konsol#230
+      condition 2); the caller's build fails with the message.
+    - ``fiscal_extra_periods``: always present, ``[]`` when the site declares
+      no period outside 1..12. The committed default names periods 0 and 13
+      as an example, so an undeclared key would ride that example along as
+      the site's calendar.
+    - ``fiscal_quarter_mapping`` / ``fiscal_half_mapping``: present when the
+      site declares Fiscal Periods 1..12; absent, gold_period_hierarchy's own
+      default is the standard mapping (Q1 = 1..3, H1 = 1..6), the same the
+      committed file carries.
+
+    Rendering (YAML, one line) is ``konsol.build_command.render_dbt_vars``.
     """
-    path = _get_dbt_project_path()
-    try:
-        with open(path) as f:
-            text = f.read()
-    except FileNotFoundError:
-        frappe.logger().warning(
-            f"dbt_project.yml not found at {path} — skipping vars regeneration. "
-            f"Set dbt_project_path in EPM Settings if dbt is on a different host."
-        )
-        return
-
-    managed = {}
-    # Always written, `[]` when the site declares no Dimension: konsolidat's
-    # macros iterate var('dimensions'), and a MISSING key makes that None, so
-    # dbt parse dies in stg_gl_entries ("'NoneType' object is not iterable").
-    # Found on the first zero-dimension site (demo-ext-simple, 8 Nov 2026); the
-    # repo's committed block hid it with example dimensions. konsol#482.
-    managed["dimensions"] = _build_dimensions_vars()
-    measures = _build_measures_vars()
-    if measures:
-        managed["base_measures"] = measures
-    managed.update(_build_fiscal_vars())
-
-    updated = splice_managed_block(text, render_managed_vars(managed))
-    if updated is None:
-        frappe.logger().warning(
-            "dbt_project.yml has no konsol-managed markers — vars NOT written. "
-            "Add the BEGIN/END konsol-managed comments around the "
-            "dimensions/base_measures/fiscal vars to opt in."
-        )
-        return
-    if updated != text:
-        with open(path, "w") as f:
-            f.write(updated)
+    out = {"dimensions": _build_dimensions_vars()}
+    out["base_measures"] = _build_measures_vars()
+    fiscal = _build_fiscal_vars()
+    out["fiscal_extra_periods"] = fiscal.get("fiscal_extra_periods", [])
+    for key in ("fiscal_quarter_mapping", "fiscal_half_mapping"):
+        if key in fiscal:
+            out[key] = fiscal[key]
+    return out
 
 
-# ---------------------------------------------------------------------------
-# Gold model -> Build Governance domain tags
-# ---------------------------------------------------------------------------
+def print_site_dbt_vars():
+    """Print ``site_dbt_vars()`` as dbt's ``--vars`` string, for a shell.
 
-
-def _build_model_domain_mapping():
-    """Build {model_name: build_domain} from the Build Model doctype."""
-    docs = frappe.get_all(
-        "Build Model",
-        fields=["model_name", "build_domain"],
-        order_by="model_name asc",
-        limit_page_length=0,
-    )
-    return {d.model_name: d.build_domain for d in docs if d.build_domain}
-
-
-def regenerate_model_domains():
-    """Write the gold models' domain tags into dbt_project.yml, surgically.
-
-    Frappe (Build Model) is the source of truth for model -> domain, but only
-    the marker-delimited domains region changes — the previous implementation
-    yaml.dump'd the ENTIRE file, and deleting orphaned Build Model docs during
-    a bench migrate fired on_trash and reformatted dbt_project.yml wholesale.
-    Missing markers -> log and refuse, same contract as regenerate_vars().
+    ``bench --site <site> execute konsol.dbt_config.print_site_dbt_vars`` is
+    how a deploy or demo script outside konsol builds at the site's declaration
+    (konsolidat deploy.sh step 5, docker/demo/demo.sh). Prints rather than
+    returns: ``bench execute`` prints a return value through json.dumps, which
+    would quote the string and turn the integer period keys into strings.
+    Returns None so bench prints nothing else.
     """
-    path = _get_dbt_project_path()
-    try:
-        with open(path) as f:
-            text = f.read()
-    except FileNotFoundError:
-        frappe.logger().warning(
-            f"dbt_project.yml not found at {path} — skipping model-domain "
-            f"regeneration. Set dbt_project_path in EPM Settings if dbt is on a "
-            f"different host."
-        )
-        return
+    from konsol.build_command import render_dbt_vars
 
-    mapping = _build_model_domain_mapping()
-    if not mapping:
-        return
-
-    try:
-        rendered = render_model_domains(mapping)
-    except UnsafeDomainMapping as e:
-        # Refuse the whole write rather than tag some models and not others —
-        # same contract as a missing marker region.
-        frappe.logger().warning(f"model domains NOT written: {e}")
-        return
-
-    updated = splice_managed_block(
-        text, rendered,
-        begin=MANAGED_DOMAINS_BEGIN, end=MANAGED_DOMAINS_END,
-    )
-    if updated is None:
-        frappe.logger().warning(
-            "dbt_project.yml has no konsol-managed model-domain markers — "
-            "domains NOT written. Add the BEGIN/END markers around the gold "
-            "per-model entries to opt in."
-        )
-        return
-    if updated != text:
-        with open(path, "w") as f:
-            f.write(updated)
+    print(render_dbt_vars(site_dbt_vars()))

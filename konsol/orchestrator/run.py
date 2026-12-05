@@ -306,7 +306,12 @@ def _run_dbt(argv) -> StepResult:
     if not os.path.exists(dbt_bin):
         dbt_bin = "dbt"
     verb = list(argv[1:2])
-    flags = list(argv[2:])
+    # The site's declaration joins the step's own --vars (fiscal_year,
+    # fiscal_period, entity_scope): dbt takes one flag (konsol#167).
+    from konsol.build_command import merge_vars_flag
+    from konsol.dbt_config import site_dbt_vars
+
+    flags = merge_vars_flag(list(argv[2:]), site_dbt_vars())
     # NOTE: ``--profiles-dir`` is pointed at the dbt *project* dir, which means a
     # ``profiles.yml`` MUST live alongside ``dbt_project.yml`` in that dir (the
     # deploy/configurator writes one there). dbt will not find a profile under

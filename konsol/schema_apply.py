@@ -1,11 +1,14 @@
 """Apply Schema — single deliberate action to regenerate all dynamic schema.
 
 Reads all config doctypes (Dimension, Measure, Dataset) and applies:
-  1. dbt_project.yml vars regeneration
-  2. ClickHouse ALTER TABLE for missing columns, then the declared dim_*
+  1. ClickHouse ALTER TABLE for missing columns, then the declared dim_*
      columns added to the raw trial-balance table (added only — konsol#255)
-  3. dimension Custom Field sync (the budget and journal line doctypes)
-  4. Optional dbt build trigger
+  2. dimension Custom Field sync (the budget and journal line doctypes)
+  3. Optional dbt build trigger
+
+It writes nothing into the dbt project. The site's Dimensions, Measures and
+Fiscal Periods reach dbt as ``--vars`` on every build (konsol#167, option A,
+decided by Deepak Pai, 27 Nov 2026; konsol.dbt_config.site_dbt_vars).
 
 Called deliberately, and by the publish path (apply_and_rebuild). Since
 konsol#295 that path also runs on a Dimension save that moves it into or out
@@ -18,7 +21,6 @@ import re
 import frappe
 
 from konsol.clickhouse import execute as ch_execute, get_connection
-from konsol.dbt_config import regenerate_vars
 
 _SAFE_IDENTIFIER = re.compile(r"^[a-z][a-z0-9_]*$")
 _SAFE_TABLE_NAME = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
@@ -224,7 +226,6 @@ def _apply_schema_steps():
     """apply_schema's steps 1-3: dbt vars and ClickHouse DDL. No MariaDB writes
     other than error logs, so no commit."""
     summary = {
-        "vars_updated": False,
         "columns_added": [],
         "tb_dimension_columns_synced": [],
         # Pre-seeded like its sibling: when step 2c raises, the key is present
@@ -239,15 +240,7 @@ def _apply_schema_steps():
         "errors": [],
     }
 
-    # 1. Regenerate dbt_project.yml vars
-    try:
-        regenerate_vars()
-        summary["vars_updated"] = True
-    except Exception as e:
-        summary["errors"].append(f"dbt vars: {str(e)}")
-        frappe.log_error("schema_apply: dbt vars failed", frappe.get_traceback())
-
-    # 2. ClickHouse ALTER TABLE for missing dimension columns
+    # 1. ClickHouse ALTER TABLE for missing dimension columns
     try:
         summary["columns_added"] = _apply_clickhouse_columns()
     except Exception as e:

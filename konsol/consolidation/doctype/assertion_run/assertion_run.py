@@ -302,6 +302,21 @@ def _dbt_bin():
     return candidate if os.path.exists(candidate) else "dbt"
 
 
+def _site_vars_argv():
+    """``["--vars", <payload>]``: the site's declaration for ``dbt test``.
+
+    konsol#167 (option A, decided by Deepak Pai, 27 Nov 2026): a singular
+    test that reads var('dimensions') or var('base_measures') compiles against
+    the site's columns, not the product defaults dbt_project.yml carries.
+    Raises TrialBalanceMeasuresNotDeclared when no trial-balance measures are
+    declared (konsol#230); the run records the message as its error.
+    """
+    from konsol.build_command import render_dbt_vars
+    from konsol.dbt_config import site_dbt_vars
+
+    return ["--vars", render_dbt_vars(site_dbt_vars())]
+
+
 @frappe.whitelist(methods=["POST"])
 def trigger_close_run(fiscal_year=None, fiscal_period=None):
     """Create an Assertion Run and enqueue the assertion suite.
@@ -871,6 +886,7 @@ def run_close_assertions(close_run):
         "--store-failures",
         "--project-dir", project_path,
         "--profiles-dir", project_path,
+        *_site_vars_argv(),  # konsol#167
     ]
     excludes, not_applicable = _not_applicable_checks()
     cmd.extend(excludes)

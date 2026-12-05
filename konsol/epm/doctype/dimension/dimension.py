@@ -280,9 +280,8 @@ class Dimension(Document):
         """
         # Not inside install, migrate or a patch (#351 review): seeding the
         # defaults ran this once per Published row, each a ClickHouse apply
-        # and a full-refresh Build Approval. install.regenerate_dbt_vars
-        # rewrites the vars once, file only, at the end of install and
-        # migrate instead.
+        # and a full-refresh Build Approval. The next build reads the vars
+        # from the registry (konsol#167).
         # The Build Approval this save queued or debounced onto, for publish()
         # and unpublish() to return (konsol#301). Reset first, so a save that
         # applies nothing never reports an earlier one.

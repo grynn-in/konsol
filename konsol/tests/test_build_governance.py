@@ -735,44 +735,20 @@ def test_raw_data_check_asks_for_the_basis_only_after_the_rows_check_passes():
 
 
 # ===================================================================
-# K9b (konsol#269): the allocation scope is wired end to end. Its Build Model
-# rows must render the managed block lines konsolidat's dbt_project.yml holds
-# (hand-edited in konsolidat W3; konsol regenerates the block and must match).
+# K9b (konsol#269): the allocation scope is wired end to end. konsolidat's
+# dbt_project.yml tags the allocation models domain:allocation (hand edit,
+# konsolidat W3); the Build Model fixture mirrors that tag. Since konsol#167
+# (option A, decided by Deepak Pai, 27 Nov 2026) the committed tags are the
+# source of truth and konsol writes nothing: the fixture must agree with them
+# (test_build_model_covers_committed_domains checks every model; this one
+# names the allocation four).
 # ===================================================================
-DBT_CONFIG_PATH = os.path.join(APP_DIR, "dbt_config.py")
 BUILD_MODEL_FIXTURE = os.path.join(APP_DIR, "fixtures", "build_model.json")
 BUILD_SCOPE_FIXTURE = os.path.join(APP_DIR, "fixtures", "build_scope.json")
 HOOKS_PY = os.path.join(APP_DIR, "hooks.py")
 
-# konsolidat repo, dbt_project/dbt_project.yml, managed model domains block,
-# the allocation group (hand edit, konsolidat W3). Verbatim.
-KONSOLIDAT_ALLOCATION_LINES = [
-    "      # --- Domain: allocation ---",
-    "      gold_cost_allocation:",
-    "        +tags: ['gold', 'domain:allocation']",
-    "      gold_cost_allocation_absorption:",
-    "        +tags: ['gold', 'domain:allocation']",
-    "      gold_cost_allocation_absorption_frozen:",
-    "        +tags: ['gold', 'domain:allocation']",
-    "      gold_cost_allocation_frozen:",
-    "        +tags: ['gold', 'domain:allocation']",
-    # konsol#269 option E, stage B: each department's P&L after allocation
-    "      gold_cost_allocation_pnl:",
-    "        +tags: ['gold', 'domain:allocation']",
-    # konsol#269 option E, stage C: the view K.EPM reads the allocated P&L from
-    "      gold_cost_allocation_pnl_fact:",
-    "        +tags: ['gold', 'domain:allocation']",
-]
-
-
-def _render_model_domains():
-    """konsol/dbt_config.py loaded with frappe stubbed (the test_dbt_config pattern)."""
-    if "frappe" not in sys.modules:
-        sys.modules["frappe"] = types.ModuleType("frappe")
-    spec = importlib.util.spec_from_file_location("dbt_config_k9b", DBT_CONFIG_PATH)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.render_model_domains
+ALLOCATION_MODELS = ("gold_cost_allocation", "gold_cost_allocation_absorption",
+                     "gold_cost_allocation_absorption_frozen", "gold_cost_allocation_frozen")
 
 
 def _build_model_mapping():
@@ -780,22 +756,18 @@ def _build_model_mapping():
         return {row["model_name"]: row["build_domain"] for row in json.load(f)}
 
 
-def _allocation_group(rendered):
-    lines = rendered.split("\n")
-    start = lines.index("      # --- Domain: allocation ---")
-    end = start + 1
-    while end < len(lines) and lines[end].startswith("      ") and not lines[end].startswith("      # --- Domain:") \
-            and not lines[end].startswith("      # --- END"):
-        end += 1
-    return lines[start:end]
-
-
-def test_allocation_build_models_render_konsolidats_hand_edit():
+def test_allocation_build_models_mirror_konsolidats_tags():
     mapping = _build_model_mapping()
-    assert mapping["gold_cost_allocation"] == "allocation", mapping.get("gold_cost_allocation")
-    assert mapping["gold_cost_allocation_frozen"] == "allocation", mapping.get("gold_cost_allocation_frozen")
-    rendered = _render_model_domains()(mapping)
-    assert _allocation_group(rendered) == KONSOLIDAT_ALLOCATION_LINES
+    for model in ALLOCATION_MODELS:
+        assert mapping.get(model) == "allocation", (model, mapping.get(model))
+    from konsol.model_domains import committed_domains
+    project = os.environ.get("KONSOLIDAT_DBT_PROJECT") or os.path.expanduser(
+        "~/Documents/grynn/konsolidat/repo/dbt_project")
+    committed = committed_domains(project.removesuffix("/dbt_project.yml"))
+    if committed is None:
+        return  # no konsolidat checkout on this host; CI with the repo sets the variable
+    for model in ALLOCATION_MODELS:
+        assert committed.get(model) == "allocation", (model, committed.get(model))
 
 
 def test_allocation_scope_is_registered_as_isolated_in_the_build_scope_fixture():

@@ -1,13 +1,11 @@
-"""Fiscal Period — config doctype that writes to dbt_project.yml vars."""
-import frappe
-from frappe.model.document import Document
+"""Fiscal Period — the site's period labels, quarters and halves.
 
-from konsol.dbt_config import regenerate_vars
+Read at build time by konsol.dbt_config._build_fiscal_vars and passed to dbt
+as ``--vars`` (konsol#167, option A, decided by Deepak Pai, 27 Nov 2026); a
+save writes no file. The next build carries the change.
+"""
+from frappe.model.document import Document
 
 
 class FiscalPeriod(Document):
-    def on_update(self):
-        regenerate_vars()
-
-    def on_trash(self):
-        regenerate_vars()
+    pass

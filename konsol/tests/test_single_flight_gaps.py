@@ -249,6 +249,8 @@ def _run_close_assertions_ns(status):
         "_emit": lambda *a, **k: None,
         "_dbt_bin": lambda: "dbt",
         "_parse_results": lambda doc, path: None,
+        # konsol#167: dbt test carries the site's --vars, read from the registry
+        "_site_vars_argv": lambda: ["--vars", "{dimensions: []}"],
         "_not_applicable_checks": lambda: ([], None),
         "_log_text": lambda note, lines: "\n".join(lines),
     }

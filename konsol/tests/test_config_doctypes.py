@@ -116,9 +116,11 @@ def test_fiscal_period_autoname():
     assert "fiscal_period" in meta["autoname"]
 
 
-def test_fiscal_period_triggers_regenerate():
+def test_fiscal_period_writes_no_file_on_save():
+    """konsol#167: the calendar is read at build time (dbt_config) and passed
+    as --vars; a save regenerates nothing."""
     content = _load_py("fiscal_period")
-    assert "regenerate_vars" in content
+    assert "regenerate_vars" not in content and "from konsol.dbt_config" not in content
 
 
 def test_fiscal_period_is_int():

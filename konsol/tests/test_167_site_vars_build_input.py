@@ -60,6 +60,19 @@ def _load(path, name):
     return module
 
 
+def _build(*args, **kwargs):
+    """dbt_build_command with the Build Scope read stubbed to no isolated
+    scope (the test_build_command pattern; a stubbed frappe has no get_all)."""
+    from konsol import build_command as bc
+
+    saved = bc.isolated_scopes
+    bc.isolated_scopes = lambda: []
+    try:
+        return bc.dbt_build_command(*args, **kwargs)
+    finally:
+        bc.isolated_scopes = saved
+
+
 def _vars_payload(argv):
     flags = [i for i, a in enumerate(argv) if a == "--vars"]
     assert len(flags) == 1, f"dbt takes exactly one --vars flag; argv has {len(flags)}: {argv}"
@@ -69,9 +82,7 @@ def _vars_payload(argv):
 # --- the build command carries the site's declaration ----------------------
 
 def test_build_command_carries_the_site_dimensions_as_vars():
-    from konsol.build_command import dbt_build_command
-
-    cmd = dbt_build_command(DBT, PROJECT, None, site_vars={"dimensions": DIMS, "base_measures": MEASURES})
+    cmd = _build(DBT, PROJECT, None, site_vars={"dimensions": DIMS, "base_measures": MEASURES})
     assert cmd[:6] == [DBT, "build", "--project-dir", PROJECT, "--profiles-dir", PROJECT]
     payload = _vars_payload(cmd)
     assert payload["dimensions"] == DIMS
@@ -79,9 +90,7 @@ def test_build_command_carries_the_site_dimensions_as_vars():
 
 
 def test_a_scoped_full_refresh_build_still_carries_the_vars():
-    from konsol.build_command import dbt_build_command
-
-    cmd = dbt_build_command(DBT, PROJECT, "+tag:domain:consolidation", site_vars={"dimensions": DIMS},
+    cmd = _build(DBT, PROJECT, "+tag:domain:consolidation", site_vars={"dimensions": DIMS},
                             full_refresh=True, scope="consolidation")
     assert "--select" in cmd and "--full-refresh" in cmd
     assert _vars_payload(cmd)["dimensions"] == DIMS
@@ -90,9 +99,7 @@ def test_a_scoped_full_refresh_build_still_carries_the_vars():
 def test_zero_dimensions_are_declared_not_omitted():
     """konsol#482: a missing `dimensions` key makes var('dimensions') None and
     dbt parse dies; a site with no Published Dimension declares `[]`."""
-    from konsol.build_command import dbt_build_command
-
-    payload = _vars_payload(dbt_build_command(DBT, PROJECT, None, site_vars={"dimensions": []}))
+    payload = _vars_payload(_build(DBT, PROJECT, None, site_vars={"dimensions": []}))
     assert payload["dimensions"] == []
 
 
@@ -100,10 +107,8 @@ def test_site_vars_are_not_optional():
     """A build command without the site's declaration cannot be constructed:
     the only route to the product defaults is a hand-run dbt, which the
     on-run-start guard refuses where it would reshape."""
-    from konsol.build_command import dbt_build_command
-
     try:
-        dbt_build_command(DBT, PROJECT, None)
+        _build(DBT, PROJECT, None)
     except TypeError:
         return
     raise AssertionError("dbt_build_command accepted a call without site_vars")
@@ -305,8 +310,10 @@ def test_the_governed_build_records_the_vars_it_ran_with():
 
 def test_the_assertion_run_passes_site_vars_to_dbt_test():
     src = _read(ASSERTION_RUN)
+    helper = src.split("def _site_vars_argv")[1].split("\ndef ")[0]
+    assert "site_dbt_vars" in helper and '"--vars"' in helper, helper[:400]
     body = src.split("def run_close_assertions")[1].split("\ndef ")[0]
-    assert "site_dbt_vars" in body and '"--vars"' in body, body[:400]
+    assert "_site_vars_argv(" in body, body[:400]
 
 
 def test_the_orchestrators_dbt_runner_merges_site_vars():

@@ -10,7 +10,8 @@ import time
 import frappe
 
 from konsol.airbyte_service import AirbyteClient
-from konsol.build_command import dbt_build_command, isolated_scopes
+from konsol.build_command import dbt_build_command, isolated_scopes, render_dbt_vars
+from konsol.dbt_config import site_dbt_vars
 # reaper.py imports nothing from konsol at module level, so this can't cycle.
 from konsol.orchestrator.reaper import START_FAILURE_PREFIX, follow_up_full_refresh
 
@@ -508,11 +509,18 @@ def run_governed_build(build_request):
                 _stop_before_dbt(doc, pipeline_run)
                 return
 
-            # Build dbt command
+            # Build dbt command. The site's declaration rides as --vars
+            # (konsol#167) and is recorded on the approval, so the row shows
+            # the dimensions, measures and calendar this build was given. A
+            # site with no trial-balance measures declared raises here
+            # (konsol#230) and the approval fails with the message.
             settings = frappe.get_single("EPM Settings")
             project_path = settings.dbt_project_path
+            site_vars = site_dbt_vars()
+            doc.dbt_vars = render_dbt_vars(site_vars)
             cmd = dbt_build_command(
                 _dbt_bin(), project_path, _scope_selector(doc.build_scope),
+                site_vars=site_vars,
                 full_refresh=doc.full_refresh, scope=doc.build_scope,
             )
 
@@ -1089,7 +1097,7 @@ def _run_dbt_build(doc):
     project_path = settings.dbt_project_path
 
     result = subprocess.run(
-        dbt_build_command(_dbt_bin(), project_path, None),
+        dbt_build_command(_dbt_bin(), project_path, None, site_vars=site_dbt_vars()),
         capture_output=True,
         text=True,
         timeout=300,
