@@ -363,6 +363,7 @@ def _node(mod, group="ZZGRP", entity="", is_group=1, rows=()):
     d.method_declarations = list(rows)
     d.get = lambda key, default=None: getattr(d, key, default)
     d.get_doc_before_save = lambda: None
+    d.has_value_changed = lambda field: False   # konsol#552 K7: no budget policy moved
     return d
 
 

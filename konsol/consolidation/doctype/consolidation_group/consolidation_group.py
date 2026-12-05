@@ -261,6 +261,7 @@ class ConsolidationGroup(NestedSet):
         self._warn_if_no_ownership_period()
         super().on_update()
         self._queue_sync()
+        self._request_budget_rebuild("on_update")
 
     def on_trash(self):
         # F8 (#290): before the tree check, so the sentence names the periods.
@@ -276,6 +277,28 @@ class ConsolidationGroup(NestedSet):
         """after_delete, not on_trash: on_trash runs before the row is gone, so
         the full-table re-send put it straight back (#120)."""
         self._queue_sync()
+
+    #: konsol#552 K7: the root's policy the budget reads (the ownership-exit
+    #: layer and the consolidated budget TB are in the scenarios domain).
+    BUDGET_POLICY_FIELDS = ("budget_exit_treatment", "partial_period_treatment",
+                            "exit_gain_loss_account", "disposal_gain_loss_account", "nci_account")
+
+    def _request_budget_rebuild(self, method):
+        """hooks.py requests the mapped "consolidation" build on every save,
+        which does not rebuild the budget. When a root's policy field the
+        budget reads changed, also request "scenarios", through the same call
+        EPM Fiscal Year's status move uses (queue_consolidation_build with a
+        scope: a job after the commit, its job_id carrying the scope, and a
+        Build Approval debounced per scope, so neither request swallows the
+        other). The root is the node with no parent; policy is declared only
+        there. has_value_changed is True for a new document."""
+        if self.parent_consolidation_group:
+            return
+        if not any(self.has_value_changed(f) for f in self.BUDGET_POLICY_FIELDS):
+            return
+        from konsol.tasks import queue_consolidation_build
+
+        queue_consolidation_build(self, method, scope="scenarios")
 
     def _queue_sync(self):
         """After the commit, once per transaction (konsol#124).
