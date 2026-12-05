@@ -652,8 +652,18 @@ def _saved_group(changed=(), parent=None, new=False):
     d.doctype, d.name = "Consolidation Group", "CG-ZZGRP-"
     d.has_value_changed = lambda field: field in changed
     d.budget_exit_treatment = "Follow ownership"   # a root with a policy
-    d.get_doc_before_save = lambda: None if new else object()
+    d.get_doc_before_save = lambda: None if new else _Before(d, changed)
     return d
+
+
+class _Before:
+    """The saved copy: a changed field held another value, the rest the same."""
+
+    def __init__(self, doc, changed):
+        self._doc, self._changed = doc, changed
+
+    def get(self, field):
+        return "ZZOLD" if field in self._changed else getattr(self._doc, field, None)
 
 
 def test_a_root_policy_change_also_requests_the_scenarios_build():
@@ -744,3 +754,23 @@ def test_the_fingerprint_hashes_the_same_policy_fields_the_group_requests_a_rebu
     model = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(model)
     assert tuple(model.POLICY_FIELDS) == tuple(M.ConsolidationGroup.BUDGET_POLICY_FIELDS)
+
+
+def test_partial_period_treatment_offers_a_blank_first_option():
+    """A Select with no blank option defaults to its first value: a new group
+    (a sub-group too) was saved 'Whole period' though the field says "no
+    default", and the budget fingerprint then hashed that row, staling every
+    Approved Budget (live A/B, 5 Dec 2026)."""
+    assert _fields()["partial_period_treatment"]["options"].startswith("\n")
+
+
+def test_null_to_blank_on_the_first_save_after_migrate_requests_nothing():
+    """A new column reads NULL in the saved copy and '' on the form: Frappe's
+    has_value_changed calls that a change; the budget does not (live A/B)."""
+    with _build_requests() as made:
+        d = _saved_group(changed=BUDGET_POLICY_FIELDS)
+        d.get_doc_before_save = lambda: type("B", (), {"get": lambda self, f: None})()
+        for f in BUDGET_POLICY_FIELDS:
+            setattr(d, f, "")
+        d._request_budget_rebuild("on_update")
+    assert made == []
