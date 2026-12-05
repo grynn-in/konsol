@@ -56,7 +56,11 @@ from konsol.consolidation.doctype.business_combination_consideration.business_co
 from konsol.consolidation.doctype.business_combination_cost.business_combination_cost import (
     BusinessCombinationCost,
 )
-from konsol.consolidation.doctype.ownership_period.ownership_period import node_by_key, owner_refusal
+from konsol.consolidation.doctype.ownership_period.ownership_period import (
+    node_by_key,
+    owner_refusal,
+    queue_build_request,
+)
 from konsol.consolidation_policy_model import (
     ACCOUNT_FIELDS,
     POLICY_FIELDS,
@@ -227,6 +231,9 @@ class BusinessCombination(Document):
     def on_submit(self):
         self._ensure_ownership_period()
         self._sync()
+        # The period changes by db_set, so its own on_submit/on_cancel may not
+        # run: request the budget's (scenarios) build from the deal too.
+        queue_build_request(self, "on_submit", scope="scenarios")
 
     def before_cancel(self):
         period = self._acquisition_period()
@@ -277,6 +284,7 @@ class BusinessCombination(Document):
     def on_cancel(self):
         self._undo_ownership_period()
         self._sync()
+        queue_build_request(self, "on_cancel", scope="scenarios")
 
     def after_delete(self):
         """after_delete, not on_trash: on_trash runs before the row is gone,

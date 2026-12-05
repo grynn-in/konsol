@@ -390,6 +390,8 @@ def _load():
         spec = importlib.util.spec_from_file_location("bd_under_test", PATH)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
+        # konsol.tasks reaches frappe; the build request has its own test below.
+        mod.queue_build_request = lambda doc, method, scope=None: None
         return mod
     finally:
         for k, v in saved.items():
