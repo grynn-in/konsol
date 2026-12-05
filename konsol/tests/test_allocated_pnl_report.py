@@ -361,6 +361,18 @@ def test_the_total_conserves_the_cost_and_says_so():
     assert "debit" in message.lower() and "positive" in message.lower()
 
 
+def test_the_messages_profit_figures_equal_the_total_profit_row():
+    """CA-RPT-B live test (5 Dec 2026): the message said "-3,600.00 after
+    allocation" while the Total profit row showed 3,600. Both are the same
+    number, profit positive."""
+    _, data, message = _Site().run(SLICE)
+    profit = data[-1]
+    assert profit["line"] == "Profit after allocation" and profit["parent_key"] == "m:Total"
+    assert profit["after"] == 3550.0 and profit["booked"] == 3550.0
+    assert "3,550.00 after allocation, 3,550.00 before" in message
+    assert "-3,550.00" not in message
+
+
 def test_a_blank_member_is_unassigned_and_sorted_last():
     _, data, message = _Site().run(SLICE)
     members = [r["line"] for r in data if r["indent"] == 0]
