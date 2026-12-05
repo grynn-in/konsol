@@ -27,10 +27,12 @@ the Result and throws the model's sentences, and holds to one holding, one
 disposal: a period an approved disposal already
 closed is not sold again until that disposal is cancelled or amended;
 ``before_submit`` re-checks the period is open and the accounts are declared;
-``on_submit`` closes the entity's Ownership Period on the disposal date and
-writes the approved disposal to the warehouse. Submit = approval (the
+``on_submit`` closes the entity's Ownership Period on the disposal date, starts
+a successor period for a retained interest (konsolidat#310 Q2 B) and writes
+the approved disposal to the warehouse. Submit = approval (the
 workflow); cancel only while the disposal period is open and no later
-Ownership Period of the entity has been approved since, and it gives the
+Ownership Period of the entity has been approved since (the retained
+interest's own successor aside), and it cancels that successor, then gives the
 Ownership Period the approval closed back what it held before. Nothing here
 saves the document from a hook or commits.
 """
@@ -79,6 +81,13 @@ _REOPEN_FIELDS = {
     "previous_disposal_date": "disposal_date",
     "previous_disposal_price": "disposal_price",
 }
+
+#: Retained Interest Method on the disposal -> the successor Ownership
+#: Period's consolidation_method (konsolidat#310 Q2 B). Both are values the
+#: period accepts: ``equity`` an associate or joint venture (IAS 28), ``none``
+#: a stake held as a financial asset (IFRS 9) — a live link at the retained %
+#: that consolidates nothing.
+_RETAINED_METHODS = {"equity": "equity", "none": "none"}
 
 
 def _period_value(field, value):
@@ -161,7 +170,8 @@ class BusinessDisposal(Document):
             frappe.throw("<br>".join(found))
 
     def on_submit(self):
-        self._close_ownership_period()
+        closed = self._close_ownership_period()
+        self._start_retained_ownership_period(closed)
         self._sync()
         # The period changes by db_set, so its own on_submit/on_cancel may not
         # run: request the budget's (scenarios) build from the deal too.
@@ -176,6 +186,9 @@ class BusinessDisposal(Document):
         set_cancelled_state(self)
 
     def on_cancel(self):
+        # The successor goes first: it starts the day after the period the
+        # reopen gives back its end, so the two would overlap.
+        self._cancel_retained_ownership_period()
         self._reopen_ownership_period()
         self._sync()
         queue_build_request(self, "on_cancel", scope="scenarios")
@@ -480,6 +493,84 @@ class BusinessDisposal(Document):
         finally:
             frappe.flags.from_business_combination = False
         self.db_set("ownership_period", period.name)
+        return period
+
+    def _start_retained_ownership_period(self, closed):
+        """A retained interest (konsolidat#310 Q2 B, IFRS 10.B98): the
+        disposer keeps a stake, so the link continues from the day after the
+        disposal at the retained %, under the declared method. The period
+        starts open-ended, or ends where the closed period had ended (a step
+        planned after the disposal date). It is inserted and submitted under
+        the deal's flag, as Business Combination creates its period; its own
+        hooks sync it and request its builds after the commit. Not
+        ``supersedes``: the disposal has already ended the holding itself.
+        A cancelled successor from an earlier approval of this deal (approve,
+        cancel, amend, approve) still holds the name, so the new one is its
+        amendment."""
+        retained = float(self.get("retained_interest_pct") or 0)
+        if retained <= 0:
+            return
+        method = _RETAINED_METHODS.get(self.get("retained_interest_method") or "")
+        if not method:
+            frappe.throw(
+                f"{_PREFIX}Retained Interest Method '{self.get('retained_interest_method') or ''}' has no "
+                "Ownership Period method: choose equity or none."
+            )
+        disposal_date = getdate(self.disposal_date)
+        start = disposal_date + datetime.timedelta(days=1)
+        previous_end = self.get("previous_end_date")
+        end = getdate(previous_end) if previous_end and getdate(previous_end) > disposal_date else None
+        owner = self.get("disposer_node") or closed.get("owner_node")
+        new_period = {
+            "doctype": "Ownership Period",
+            "consolidation_group": self.consolidation_group,
+            "data_area_id": self.disposed_entity,
+            "owner_node": owner,
+            "effective_date": start,
+            "end_date": end,
+            "ownership_pct": retained,
+            "consolidation_method": method,
+        }
+        cancelled = self._cancelled_successor(owner, start)
+        if cancelled:
+            new_period["amended_from"] = cancelled
+        frappe.flags.from_business_combination = True
+        try:
+            period = frappe.get_doc(new_period)
+            period.insert()
+            period.submit()
+        finally:
+            frappe.flags.from_business_combination = False
+        self.db_set("retained_ownership_period", period.name)
+
+    def _cancelled_successor(self, owner, start):
+        """The latest CANCELLED Ownership Period of this link starting on
+        ``start``, or None. Latest by creation, as Business Combination reads
+        it: amendments are named …-1, …-2, and as text …-9 sorts above …-10."""
+        rows = frappe.get_all(
+            "Ownership Period",
+            filters={"consolidation_group": self.consolidation_group, "data_area_id": self.disposed_entity,
+                     "owner_node": owner, "effective_date": start, "docstatus": 2},
+            fields=["name"],
+            order_by="creation desc",
+            limit_page_length=1,
+        )
+        return rows[0].name if rows else None
+
+    def _cancel_retained_ownership_period(self):
+        """Undo ``_start_retained_ownership_period``: cancel the successor
+        while it is still submitted. Its own ``before_cancel`` keeps the
+        closed-period gate over the periods it covers; its own ``on_cancel``
+        re-syncs it. None, deleted or already cancelled: skip (the cancel
+        must still go through)."""
+        name = self.get("retained_ownership_period")
+        if not name or not frappe.db.exists("Ownership Period", {"name": name, "docstatus": 1}):
+            return
+        frappe.flags.from_business_combination = True
+        try:
+            frappe.get_doc("Ownership Period", name).cancel()
+        finally:
+            frappe.flags.from_business_combination = False
 
     def _records_the_closure_of(self, period):
         """True when ``period`` is already closed (``is_disposal``) and this
@@ -518,11 +609,15 @@ class BusinessDisposal(Document):
         """Reopening the closed period under a LATER submitted Ownership
         Period of the same node would make the two overlap (the disposal
         ended the holding; a later period is a fresh one). The later period
-        is cancelled first — by whoever decides the disposal never happened."""
+        is cancelled first — by whoever decides the disposal never happened.
+        The retained interest's successor is not such a period: this cancel
+        cancels it itself (``_cancel_retained_ownership_period``)."""
+        filters = {**self._link_filters(), "docstatus": 1, "effective_date": [">", self.disposal_date]}
+        if self.get("retained_ownership_period"):
+            filters["name"] = ["!=", self.retained_ownership_period]
         later = frappe.get_all(
             "Ownership Period",
-            filters={**self._link_filters(), "docstatus": 1,
-                     "effective_date": [">", self.disposal_date]},
+            filters=filters,
             fields=["name"],
             order_by="effective_date asc",
         )

@@ -676,7 +676,7 @@ class _Site:
             rows = [_Row(r) for r in self.ownership if _match(r, filters or {})]
             if order_by:
                 field, _, direction = order_by.partition(" ")
-                rows.sort(key=lambda r: _getdate(r[field]) if field.endswith("_date") else r[field],
+                rows.sort(key=lambda r: _getdate(r[field]) if field.endswith("_date") else (r.get(field) or ""),
                           reverse=direction.strip().lower() == "desc")
             return rows[:limit_page_length] if limit_page_length else rows
         raise AssertionError(f"unexpected get_all on {doctype}")
