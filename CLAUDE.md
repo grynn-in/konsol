@@ -16,8 +16,14 @@ stack detail) first each session; project memory is in `.claude/memory/`
 | Live stack | `http://localhost:8069`, site `konsolidat.local`, creds `repo/.credentials` |
 
 Frappe never runs natively on the Mac. konsol targets **Frappe v16** (Python
-3.14, Node 24) from 4 Nov 2026; both running stacks were on 16.55.2 / Python
-3.14.7 on 7 Nov 2026. Check with `docker exec <backend> python --version`.
+3.14, Node 24) from 4 Nov 2026, and requires **Frappe >= 16.60.0** (konsol#470,
+Deepak Pai, 27 Nov 2026): frappe/frappe#44902, first in 16.60.0, rebuilds the
+module map at migrate start, so a release that adds a module syncs on its first
+migrate. Below that, konsol's `before_migrate` guard refuses the migrate
+(`konsol/module_map_guard.py`, temporary; delete it once every stack is
+>= 16.60.0). Images build from the `version-16` branch, so a rebuild after
+17 Nov 2026 is enough. Check with `docker exec <backend> bench version` and
+`docker exec <backend> python --version`.
 
 ## Testing: host tests, then live. Never deploy.
 
