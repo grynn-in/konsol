@@ -250,3 +250,21 @@ def test_regenerate_model_domains_filters_and_logs_the_skip():
     body = src.split("def regenerate_model_domains")[1].split("\ndef ")[0]
     assert "split_known_models(" in body
     assert "skipped" in body.split("split_known_models(")[1]
+
+
+def test_the_skip_is_printed_where_migrate_shows_it(tmp_path, capsys):
+    """frappe.logger() drops .warning on a production stack (Frappe logs at
+    ERROR unless DEV_SERVER), so the live test found no trace of the skip
+    (5 Dec 2026). It is printed, as konsol's other migrate messages are, and
+    returned so a caller can report it."""
+    import types as _t
+    m = _load()
+    path = _project(tmp_path, ["gold/gold_a.sql"])
+    (tmp_path / "dbt_project.yml").write_text(
+        "models:\n" + m.MANAGED_DOMAINS_BEGIN + "\n" + m.MANAGED_DOMAINS_END + "\n")
+    m._get_dbt_project_path = lambda: path
+    m._build_model_domain_mapping = lambda: {"gold_a": "consolidation", "gold_gone": "allocation"}
+    m.frappe = _t.SimpleNamespace(logger=lambda: _t.SimpleNamespace(warning=lambda *a, **k: None))
+    assert m.regenerate_model_domains() == ["gold_gone"]
+    out = capsys.readouterr().out
+    assert "gold_gone" in out and "Build Model" in out, out
