@@ -4,6 +4,7 @@ Reads Dimension, Measure, and Fiscal Period docs from Frappe and
 regenerates the vars section of dbt_project.yml, preserving all
 non-vars sections (models, seeds, paths, etc.).
 """
+import os
 import re
 
 import frappe
@@ -389,6 +390,26 @@ def _build_model_domain_mapping():
     return {d.model_name: d.build_domain for d in docs if d.build_domain}
 
 
+def split_known_models(mapping, project_path):
+    """(kept, skipped): the Build Model rows whose model the dbt project has,
+    and the names it lacks, sorted (konsol#628).
+
+    build_model.json is force-imported and never deletes, so a rollback leaves
+    rows for models the project no longer has. Their tags must not be written.
+    The project's models are the .sql files under models/ beside
+    dbt_project.yml. Without that folder (dbt on another host) the models
+    cannot be listed, so every row is kept.
+    """
+    models_dir = os.path.join(os.path.dirname(os.path.abspath(project_path)), "models")
+    if not os.path.isdir(models_dir):
+        return dict(mapping), []
+    present = set()
+    for _root, _dirs, files in os.walk(models_dir):
+        present.update(f[:-4] for f in files if f.endswith(".sql"))
+    kept = {k: v for k, v in mapping.items() if k in present}
+    return kept, sorted(k for k in mapping if k not in present)
+
+
 def regenerate_model_domains():
     """Write the gold models' domain tags into dbt_project.yml, surgically.
 
@@ -410,29 +431,45 @@ def regenerate_model_domains():
         )
         return
 
-    mapping = _build_model_domain_mapping()
+    mapping, skipped = split_known_models(_build_model_domain_mapping(), path)
+    flags = getattr(frappe, "flags", None)
+    printed = getattr(flags, "konsol_domain_skip_printed", None) if flags is not None else None
+    if skipped and printed != skipped:
+        if flags is not None:
+            # Once per request: fixture import re-saves every Build Model row,
+            # and each on_update regenerates (67 lines in one migrate, live test r2).
+            flags.konsol_domain_skip_printed = list(skipped)
+        # Printed, not logged: frappe.logger() drops .warning unless DEV_SERVER
+        # (live test, 5 Dec 2026). Migrate shows stdout, as for konsol's other
+        # migrate messages; the return value lets a caller report it too.
+        print(
+            "konsol: model domains: no tag written for Build Model(s) the dbt "
+            f"project does not have: {', '.join(skipped)}. Delete the Build Model "
+            "row if the model was removed."
+        )
     if not mapping:
-        return
+        return skipped
 
     try:
         rendered = render_model_domains(mapping)
     except UnsafeDomainMapping as e:
         # Refuse the whole write rather than tag some models and not others —
         # same contract as a missing marker region.
-        frappe.logger().warning(f"model domains NOT written: {e}")
-        return
+        print(f"konsol: model domains NOT written: {e}")
+        return skipped
 
     updated = splice_managed_block(
         text, rendered,
         begin=MANAGED_DOMAINS_BEGIN, end=MANAGED_DOMAINS_END,
     )
     if updated is None:
-        frappe.logger().warning(
-            "dbt_project.yml has no konsol-managed model-domain markers — "
+        print(
+            "konsol: dbt_project.yml has no konsol-managed model-domain markers — "
             "domains NOT written. Add the BEGIN/END markers around the gold "
             "per-model entries to opt in."
         )
-        return
+        return skipped
     if updated != text:
         with open(path, "w") as f:
             f.write(updated)
+    return skipped
