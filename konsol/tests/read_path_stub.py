@@ -37,6 +37,9 @@ DEFAULT_MEASURES = {
     "ytd_amount": "last",
     "cash_flow_amount": "sum",
     "driver_value": "sum",
+    "booked_amount": "sum",
+    "allocated_amount": "sum",
+    "after_amount": "sum",
 }
 
 

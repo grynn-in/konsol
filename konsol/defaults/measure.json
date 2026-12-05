@@ -17,5 +17,8 @@
   {"doctype": "Measure", "name": "ytd_amount", "measure_name": "ytd_amount", "expression": "argMax(ytd_amount, fiscal_period)", "label": "Year-to-Date", "cube_type": "last", "status": "Published"},
   {"doctype": "Measure", "name": "forecast_amount", "measure_name": "forecast_amount", "expression": "sum(forecast_amount)", "label": "Forecast Amount", "cube_type": "sum", "status": "Published"},
   {"doctype": "Measure", "name": "forecast_error", "measure_name": "forecast_error", "expression": "sum(forecast_error)", "label": "Forecast Error (Forecast - Actual)", "cube_type": "sum", "status": "Published"},
-  {"doctype": "Measure", "name": "forecast_abs_error", "measure_name": "forecast_abs_error", "expression": "sum(forecast_abs_error)", "label": "Forecast Error (Absolute)", "cube_type": "sum", "status": "Published"}
+  {"doctype": "Measure", "name": "forecast_abs_error", "measure_name": "forecast_abs_error", "expression": "sum(forecast_abs_error)", "label": "Forecast Error (Absolute)", "cube_type": "sum", "status": "Published"},
+  {"doctype": "Measure", "name": "booked_amount", "measure_name": "booked_amount", "expression": "sum(booked)", "label": "Booked", "cube_type": "sum", "status": "Published"},
+  {"doctype": "Measure", "name": "allocated_amount", "measure_name": "allocated_amount", "expression": "sum(allocated)", "label": "Allocated", "cube_type": "sum", "status": "Published"},
+  {"doctype": "Measure", "name": "after_amount", "measure_name": "after_amount", "expression": "sum(after)", "label": "After Allocation", "cube_type": "sum", "status": "Published"}
 ]

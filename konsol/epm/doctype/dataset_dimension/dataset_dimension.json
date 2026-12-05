@@ -21,7 +21,7 @@
       "label": "Required",
       "default": "0",
       "in_list_view": 1,
-      "description": "Dimension must be present (grain column)"
+      "description": "A read of this Dataset must give this dimension; a K.EPM read that names no value for it is refused, naming the Dataset and the dimension"
     }
   ]
 }

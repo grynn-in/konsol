@@ -317,7 +317,7 @@ def _get_fact_by_scenario(scenario):
         fields=_FACT_FIELDS,
         limit=1,
     )
-    return facts[0] if facts else None
+    return _with_required_dimensions(facts[0]) if facts else None
 
 
 def _get_fact(fact=None, scenario=None):
@@ -337,7 +337,7 @@ def _get_fact(fact=None, scenario=None):
             fields=_FACT_FIELDS,
             limit=1,
         )
-        return facts[0] if facts else None
+        return _with_required_dimensions(facts[0]) if facts else None
     return _get_fact_by_scenario(scenario)
 
 
@@ -349,6 +349,57 @@ def _get_allowed_measures(fact):
 def _get_fact_dimensions(fact):
     """Parse dimensions JSON from a Dataset doc. Returns set."""
     return set(json.loads(fact.dimensions or "[]"))
+
+
+def _with_required_dimensions(fact):
+    """Attach ``required_dimensions`` to a Dataset row: the names of its
+    Dataset Dimension rows with ``required`` ticked (konsol#269 stage C).
+
+    A read must give each of them (_missing_required_dimensions_error): the
+    allocated P&L holds one row per member of the allocation dimension, so a
+    read naming none would add the departments together. The flag lives on
+    the child rows only; the ``dimensions`` JSON mirror the read path parses
+    holds names. Looked up only when the Dataset declares a dimension at all:
+    a required dimension is a declared one, so a Dataset with none declared
+    requires none and costs no query. The Dataset is autonamed from
+    fact_name, so that is its child rows' parent.
+    """
+    required = []
+    if _get_fact_dimensions(fact):
+        required = frappe.get_all(
+            "Dataset Dimension",
+            filters={"parenttype": "Dataset", "parent": fact.fact_name, "required": 1},
+            pluck="dimension",
+            order_by="idx asc",
+            limit_page_length=0,
+        )
+    # Attribute assignment: a frappe._dict sets its key, and a test's row
+    # object sets its attribute, so both read back through _required_dimensions.
+    fact.required_dimensions = sorted(required)
+    return fact
+
+
+def _required_dimensions(fact):
+    """The dimensions a read of ``fact`` must give, as _with_required_dimensions
+    attached them. A row without the attribute (a stub) requires none; the
+    tests on _get_fact pin that a real row always carries it."""
+    return set(getattr(fact, "required_dimensions", None) or [])
+
+
+def _missing_required_dimensions_error(fact_name, required, given):
+    """Why a read giving the dimensions ``given`` cannot read ``fact_name``,
+    or None: every required dimension must be among them. A blank value was
+    dropped before this (the add-in and _extract_batch_dimensions drop
+    blanks), so a blank is not given."""
+    missing = sorted(set(required) - set(given))
+    if not missing:
+        return None
+    return (
+        f"Dataset '{fact_name}' requires dimension(s) {', '.join(missing)}, "
+        f"which this read does not give. Name them in 'dimensions' with one "
+        f"value each, e.g. {{\"dimensions\": {{\"{missing[0]}\": \"<member>\"}}}}; "
+        f"a blank value is not given."
+    )
 
 
 def _published_measures():
@@ -528,12 +579,14 @@ def _hierarchy_dimension_error(scenario, dim_names, cache=None):
 
     The hierarchy query checks a name only against an identifier pattern, so
     any column of its table would be accepted as a filter. The names must be
-    the declared dimensions of the scenario's Dataset, as on the flat path.
-    The scenario is normalised as the hierarchy read normalises it. ``cache``
-    (a dict, one per batch) holds each scenario's (fact_name, dimensions).
+    the declared dimensions of the scenario's Dataset, as on the flat path,
+    and every dimension the Dataset marks required must be among them
+    (konsol#269 stage C), so the Dataset is looked up even when the read
+    names none. The scenario is normalised as the hierarchy read normalises
+    it. ``cache`` (a dict, one per batch) holds each scenario's (fact_name,
+    dimensions, required dimensions). A scenario with no Dataset requires
+    nothing; a read of it naming a dimension is refused, as before.
     """
-    if not dim_names:
-        return None
     from konsol.hierarchy_query import _normalize_scenario
 
     scenario = _normalize_scenario(scenario)
@@ -542,21 +595,24 @@ def _hierarchy_dimension_error(scenario, dim_names, cache=None):
     if scenario not in cache:
         fact = _get_fact(scenario=scenario)
         cache[scenario] = (
-            (fact.fact_name, _get_fact_dimensions(fact)) if fact else None)
+            (fact.fact_name, _get_fact_dimensions(fact), _required_dimensions(fact))
+            if fact else None)
     found = cache[scenario]
     if found is None:
+        if not dim_names:
+            return None
         return (
             f"No Dataset is registered for scenario '{scenario}', so a "
             f"hierarchy read cannot filter on {', '.join(sorted(dim_names))}"
         )
-    fact_name, declared = found
+    fact_name, declared, required = found
     for name in sorted(dim_names):
         if name not in declared:
             return (
                 f"Invalid dimension '{name}' for fact '{fact_name}'. "
                 f"Allowed: {', '.join(sorted(declared)) or 'none'}"
             )
-    return None
+    return _missing_required_dimensions_error(fact_name, required, dim_names)
 
 
 def _hierarchy_without_node_error(req):
@@ -619,7 +675,8 @@ def _apply_budget_dimensions(data, dims):
 
 def _resolve_and_validate(fact_name, scenario, measure, dim_names):
     """Resolve the fact, validate measure (Published registry ∩ fact) and
-    dimensions (must be allowed by the fact). Returns (fact_doc, error_or_None)."""
+    dimensions (must be allowed by the fact, and every one the fact marks
+    required must be given). Returns (fact_doc, error_or_None)."""
     fact = _get_fact(fact=fact_name, scenario=scenario)
     if not fact:
         if fact_name:
@@ -656,6 +713,13 @@ def _resolve_and_validate(fact_name, scenario, measure, dim_names):
                 f"Invalid dimension '{dn}' for fact '{fact.fact_name}'. "
                 f"Allowed: {', '.join(sorted(fact_dims))}"
             )
+    # Every dimension the Dataset marks required must be given (konsol#269
+    # stage C): the allocated P&L read naming no department would otherwise
+    # add every department together and look like a number.
+    err = _missing_required_dimensions_error(
+        fact.fact_name, _required_dimensions(fact), dim_names)
+    if err:
+        return None, err
     return fact, None
 
 

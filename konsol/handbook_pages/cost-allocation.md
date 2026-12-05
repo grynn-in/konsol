@@ -142,6 +142,16 @@ For the worked example: IT Booked 1,000, Allocated −1,000, After 0; HR Booked 
 
 **Year to Date** sums periods 1 to the chosen period. A department with no value on the allocation dimension shows as **Unassigned**. If the period allocates on more than one dimension, the report asks you to choose one in **Dimension**; **Member** narrows the tree to one department. A period no approved run has been built for says so instead of showing zeros, and so does an account declared Balance Sheet that a run touched: it is shown, but left out of the profit line.
 
+## Allocated P&L in Excel
+
+The same numbers reach a workbook through the Excel add-in's `=K.EPM` with the scenario word `allocated_pnl`. Its measures are `booked_amount`, `allocated_amount` and `after_amount` (the default, booked plus allocated). Before the first formula, declare the dimension the runs allocate on (`department` in the worked example) on the `allocated_pnl` Dataset and tick **Required**; a formula then names a member:
+
+```
+=K.EPM("E1", 2026, 3, "6000", "", "allocated_pnl", "department=Sales")
+```
+
+For the worked example that cell reads 875: Sales' share of IT and HR. A formula that leaves the required dimension out is refused, with a message naming the Dataset and the dimension; it is never the departments added together. The Excel add-in page has the details.
+
 ## A reciprocal example
 
 Same entity. IT and HR serve each other, and both serve Sales and Ops. Rule set: Reciprocal. IT sends its cost by **IT Tickets**. HR sends its cost by **Headcount**.
