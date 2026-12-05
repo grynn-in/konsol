@@ -290,12 +290,15 @@ def test_a_link_whose_owner_is_a_cycle_entity_counts():
 
 def _root(**over):
     return {"consolidation_group": "ZZGRP", "budget_exit_treatment": "Follow ownership",
-            "partial_period_treatment": "Pro-rate by days", "exit_gain_loss_account": "8100", **over}
+            "partial_period_treatment": "Pro-rate by days", "exit_gain_loss_account": "8100",
+            "disposal_gain_loss_account": "8300", "nci_account": "3500", **over}
 
 
 @pytest.mark.parametrize("field,new", [("budget_exit_treatment", "As approved"),
                                        ("partial_period_treatment", "Whole period"),
-                                       ("exit_gain_loss_account", "8200")])
+                                       ("exit_gain_loss_account", "8200"),
+                                       ("disposal_gain_loss_account", "8400"),
+                                       ("nci_account", "3600")])
 def test_each_policy_field_of_the_group_root_changes_it(field, new):
     base = _fp(group_policy=[_root()])
     assert base != _fp(group_policy=[_root(**{field: new})])

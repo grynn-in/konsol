@@ -705,3 +705,15 @@ def test_on_update_makes_the_request_and_a_delete_does_not():
     """on_update calls it, once, and a delete does not."""
     assert "self._request_budget_rebuild(" in _body(_source(), "on_update")
     assert "_request_budget_rebuild" not in _body(_source(), "after_delete")
+
+
+def test_the_fingerprint_hashes_the_same_policy_fields_the_group_requests_a_rebuild_for():
+    """One list in two places: a field the budget reads must both rebuild it
+    and mark an Approved Budget stale."""
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "epm", "budget_fingerprint_model.py")
+    spec = importlib.util.spec_from_file_location("bfm_for_policy_pin", path)
+    model = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(model)
+    assert tuple(model.POLICY_FIELDS) == tuple(M.ConsolidationGroup.BUDGET_POLICY_FIELDS)

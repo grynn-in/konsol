@@ -456,7 +456,8 @@ def test_the_reader_takes_the_policy_of_every_group_node_without_an_entity(env):
     inputs = env.reader.read_inputs(env.cycle())
     assert [r["consolidation_group"] for r in inputs["group_policy"]] == ["ZZGRP"], "the root, not the entity node"
     assert set(inputs["group_policy"][0]) == {"consolidation_group", "budget_exit_treatment",
-                                              "partial_period_treatment", "exit_gain_loss_account"}
+                                              "partial_period_treatment", "exit_gain_loss_account",
+                                              "disposal_gain_loss_account", "nci_account"}
 
 
 def test_a_missing_budget_exit_column_reads_as_blank(env, monkeypatch):
@@ -470,7 +471,9 @@ def test_a_missing_budget_exit_column_reads_as_blank(env, monkeypatch):
 
 @pytest.mark.parametrize("field,new", [("budget_exit_treatment", "As approved"),
                                        ("partial_period_treatment", "Whole period"),
-                                       ("exit_gain_loss_account", "8200")])
+                                       ("exit_gain_loss_account", "8200"),
+                                       ("disposal_gain_loss_account", "8400"),
+                                       ("nci_account", "3600")])
 def test_a_policy_change_after_approve_is_a_mismatch_that_names_the_policy(env, field, new):
     doc = env.cycle()
     doc.before_submit()
