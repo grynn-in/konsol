@@ -213,3 +213,40 @@ def test_ownership_exits_is_an_actuals_build_model():
     assert row is not None
     assert row["model_name"] == "gold_ownership_exits"
     assert row["build_domain"] == "actuals"
+
+
+# -- konsol#628: tag only the models the dbt project has ----------------------
+
+
+def _project(tmp_path, models):
+    for rel in models:
+        f = tmp_path / "models" / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("select 1")
+    return str(tmp_path / "dbt_project.yml")
+
+
+def test_a_build_model_the_project_lacks_is_skipped_and_named(tmp_path):
+    """A rollback leaves Build Model rows behind (the fixture only adds); their
+    tags must not reach dbt_project.yml, and the skip must be visible."""
+    m = _load()
+    path = _project(tmp_path, ["gold/gold_a.sql", "gold/sub/gold_b.sql"])
+    kept, skipped = m.split_known_models(
+        {"gold_a": "consolidation", "gold_b": "scenarios", "gold_gone": "allocation"}, path)
+    assert kept == {"gold_a": "consolidation", "gold_b": "scenarios"}
+    assert skipped == ["gold_gone"]
+
+
+def test_without_a_models_folder_nothing_is_skipped(tmp_path):
+    """dbt on another host: no models folder beside the yml, so the project's
+    models cannot be listed; every row is kept rather than every tag dropped."""
+    m = _load()
+    kept, skipped = m.split_known_models({"gold_a": "consolidation"}, str(tmp_path / "dbt_project.yml"))
+    assert kept == {"gold_a": "consolidation"} and skipped == []
+
+
+def test_regenerate_model_domains_filters_and_logs_the_skip():
+    src = open(DBT_CONFIG_PATH).read()
+    body = src.split("def regenerate_model_domains")[1].split("\ndef ")[0]
+    assert "split_known_models(" in body
+    assert "skipped" in body.split("split_known_models(")[1]
