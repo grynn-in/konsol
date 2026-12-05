@@ -134,6 +134,7 @@ def _rs_doc(module, **over):
     doc = module.CostAllocationRuleSet.__new__(module.CostAllocationRuleSet)
     doc.name = "CARS-00001"
     doc.rule_set_name = "ZZ Shared Services"
+    doc.status = "Active"
     doc.entity = "ZZE"
     doc.allocation_dimension = "dim_zz"
     doc.method = "Step-Down"
@@ -195,6 +196,22 @@ def test_rule_set_does_not_ask_about_a_blank_allocation_account():
     assert m.asked == [["6000", "7000"]]
 
 
+def test_rule_set_saves_a_legacy_intercompany_pool_while_not_active():
+    """Review m1 (konsol#756): a rule set saved before this rule must stay
+    editable, if only to retire it. A run needs an Active rule set, so the check
+    applies to an Active save only; Draft and Inactive save and ask the chart nothing."""
+    for status in ("Draft", "Inactive"):
+        m = _rs_module(ic_under={"7000": ["7000"], "6999": ["6999"]})
+        assert _refusal(_rs_doc(m, status=status)) is None, status
+        assert m.asked == [], status
+
+
+def test_rule_set_refuses_activation_while_an_intercompany_account_is_named():
+    m = _rs_module(ic_under={"7000": ["7000"]})
+    msg = _refusal(_rs_doc(m, status="Active"))
+    assert msg and msg.startswith("Cost pool account 7000 is an intercompany account")
+
+
 def test_rule_set_lists_intercompany_problems_with_the_model_problems_in_one_throw():
     m = _rs_module(ic_under={"7000": ["7000"]})
     doc = _rs_doc(m, receivers=[_Row(step=1, receiver_member="HR")])
@@ -249,6 +266,12 @@ def test_driver_account_set_reads_an_intercompany_account_without_refusing():
     with open(DRIVER_PY) as f:
         source = f.read()
     assert "allow_ic" not in source and "intercompany" not in source.lower()
+    # review m3: the exemption's reason, worded the same everywhere it is given
+    for path in (RS_PY, RUN_PY, PATCH_PY, os.path.join(APP_DIR, "cost_allocation_model.py")):
+        with open(path) as f:
+            text = f.read()
+        assert "reaches the allocated P&L" not in text, path
+        assert "nothing is posted on them" in text, path
 
 
 # -- Run: refused at submit when an account became intercompany -------------------
@@ -323,12 +346,13 @@ def test_patch_is_registered_in_patches_txt():
     assert os.path.exists(PATCH_PY)
 
 
-def _run_patch(site):
-    """``site``: {doctype: [row dicts]}. Returns (printed lines, logged errors, writes)."""
+def _run_patch(site, missing_tables=(), has_declared_account=True):
+    """``site``: {doctype: [row dicts]}. Returns (printed lines, logged errors, writes, reads)."""
     frappe = types.ModuleType("frappe")
-    log = types.SimpleNamespace(printed=[], logged=[], writes=[])
+    log = types.SimpleNamespace(printed=[], logged=[], writes=[], reads=[])
 
     def get_all(doctype, filters=None, fields=None, pluck=None, **k):
+        log.reads.append(doctype)
         rows = []
         for r in site.get(doctype, []):
             ok = True
@@ -342,6 +366,13 @@ def _run_patch(site):
         return [r[pluck] for r in rows] if pluck else rows
 
     class DB:
+        def table_exists(self, doctype):
+            return doctype not in missing_tables
+
+        def has_column(self, doctype, column):
+            assert (doctype, column) == ("Cost Allocation Run Account", "declared_account")
+            return has_declared_account
+
         def sql(self, *a, **k):
             log.writes.append(a)
             return []
@@ -424,6 +455,30 @@ def test_patch_names_each_rule_set_and_approved_run_on_an_intercompany_account_a
     assert "2 rule set(s)" in message and "1 approved run(s)" in message
 
 
+def test_patch_returns_early_when_an_allocation_table_is_missing():
+    """Review M1 (konsol#756): patches.txt has no post_model_sync section, so the
+    patch runs before the schema sync. A site upgrading from before the allocation
+    doctypes must not abort its migrate: one line says why, nothing is read."""
+    for table in ("Cost Allocation Rule Set", "Cost Allocation Rule Set Account",
+                  "Cost Allocation Run", "Cost Allocation Run Account"):
+        log = _run_patch(_site(), missing_tables=(table,))
+        assert log.reads == [] and log.logged == [] and log.writes == [], table
+        assert log.printed == ["report_intercompany_accounts_in_allocation_rules: skipped, "
+                               "table %s does not exist yet (it is created by the model sync "
+                               "that follows the patches); run the report after migrate if needed."
+                               % table], table
+
+
+def test_patch_returns_early_before_the_run_account_snapshot_has_a_declared_account():
+    """A site from before 2b-1 has Cost Allocation Run Account without declared_account."""
+    log = _run_patch(_site(), has_declared_account=False)
+    assert log.reads == [] and log.logged == [] and log.writes == []
+    assert log.printed == ["report_intercompany_accounts_in_allocation_rules: skipped, column "
+                           "declared_account of Cost Allocation Run Account does not exist yet "
+                           "(it is added by the model sync that follows the patches); run the "
+                           "report after migrate if needed."]
+
+
 def test_patch_is_quiet_when_no_account_is_intercompany():
     chart = [dict(r, allow_ic=0) for r in _CHART]
     log = _run_patch(_site(**{"Main Account": chart}))
@@ -454,3 +509,9 @@ def test_handbook_has_an_intercompany_section_that_states_the_rule():
     assert "refuse" in section.lower()
     assert "approv" in section.lower()          # the run's approval re-checks
     assert "driver" in section.lower()          # the Account Set driver is not refused
+    # review m2: an already-approved run is not re-checked; the migrate patch reports it
+    assert "already approved" in section and "report" in section
+    # review m3: a Declared Rate charge is rate x driver units, booked on the Allocation
+    # Account (checked); the exemption is that nothing is posted on the driver's accounts
+    assert "nothing is posted on them" in section
+    assert "reaches the allocated P&L" not in section
