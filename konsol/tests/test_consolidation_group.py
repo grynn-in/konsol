@@ -78,7 +78,7 @@ def test_goodwill_method_keeps_its_name_and_is_the_nci_measurement():
     f = _fields()["goodwill_method"]
     assert f["fieldtype"] == "Select"
     assert f["label"] == P.LABELS["goodwill_method"] == "NCI Measurement"
-    assert f["options"] == "partial\nfull"
+    assert f["options"] == "\npartial\nfull"
     assert "default" not in f
     # PR #202 review, finding 9: the description names the option as the
     # Select spells it, so "full" here is the value the user picks.
