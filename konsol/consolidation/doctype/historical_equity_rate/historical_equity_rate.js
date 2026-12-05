@@ -52,6 +52,7 @@ frappe.ui.form.on("Historical Equity Rate", {
 		}
 		frappe.call({
 			method: "konsol.consolidation.doctype.historical_equity_rate.historical_equity_rate.presentation_currencies",
+			type: "GET", // a read, declared methods=["GET"] (konsol#474); frappe.call POSTs by default
 			args: { consolidation_group: group },
 			callback(r) {
 				const chain = r.message || [];

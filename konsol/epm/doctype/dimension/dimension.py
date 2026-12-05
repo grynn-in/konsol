@@ -351,7 +351,7 @@ class Dimension(Document):
                 return True
         return False
 
-    @frappe.whitelist()
+    @frappe.whitelist(methods=["POST"])  # writes: never on a GET (konsol#616)
     def publish(self):
         """Publish this dimension. The save applies the schema, once (#295).
 
@@ -369,7 +369,7 @@ class Dimension(Document):
             self.flags.pop("apply_schema", None)
         return self.flags.build_approval
 
-    @frappe.whitelist()
+    @frappe.whitelist(methods=["POST"])  # writes: never on a GET (konsol#616)
     def unpublish(self):
         """Unpublish (deactivate) this dimension. The save applies the schema, once (#295).
 

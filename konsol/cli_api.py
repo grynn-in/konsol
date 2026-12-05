@@ -48,13 +48,13 @@ def apply_schema_api(run_dbt=False):
     return apply_schema(run_dbt=frappe.utils.cint(run_dbt))
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["GET"])
 def get_schema_status_api():
     """Return registry counts and pipeline build request status."""
     return get_schema_status()
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["GET"])
 def export_config_api(status=None):
     """Export dimensions, measures, datasets and connectors as a portable bundle.
 
@@ -65,7 +65,7 @@ def export_config_api(status=None):
     return export_config(status=status)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])  # a read; the bundle travels in the body: see READS_OVER_POST (konsol#474)
 def diff_config_api(spec, status=None):
     """Diff a config bundle against the live site.
 

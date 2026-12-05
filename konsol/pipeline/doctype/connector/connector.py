@@ -49,7 +49,7 @@ class Connector(Document):
         """Runtime write-back profile for this connector."""
         return build_writeback_config(self)
 
-    @frappe.whitelist()
+    @frappe.whitelist(methods=["POST"])  # a credential probe, not a read: see READS_OVER_POST (konsol#474)
     def test_extract_connection(self):
         """Validate extract credentials against the live ERP."""
         from konsol.extract_check import check_extract_connection
@@ -62,7 +62,7 @@ class Connector(Document):
             "connector_name": self.connector_name,
         }
 
-    @frappe.whitelist()
+    @frappe.whitelist(methods=["POST"])  # a credential probe, not a read: see READS_OVER_POST (konsol#474)
     def test_writeback_connection(self):
         """Validate write-back credentials against the live ERP."""
         from konsol.extract_check import check_writeback_connection
@@ -75,7 +75,7 @@ class Connector(Document):
             "connector_name": self.connector_name,
         }
 
-    @frappe.whitelist()
+    @frappe.whitelist(methods=["POST"])  # writes the Airbyte ids onto the Connector (konsol#616)
     def provision_airbyte(self):
         """Test extract creds, then upsert Airbyte source + connection."""
         from konsol.airbyte_service import provision_connector_airbyte

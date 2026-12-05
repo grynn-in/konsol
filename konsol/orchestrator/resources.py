@@ -134,7 +134,7 @@ def clickhouse_resource(params: Optional[Dict] = None) -> Resource:
     return resolve("clickhouse", params or {}, _epm_settings())
 
 
-@whitelist()
+@whitelist(methods=["GET"])
 def list_resources(params=None) -> List[Dict]:
     """Read-only: list the resolvable resources for the SPA.
 

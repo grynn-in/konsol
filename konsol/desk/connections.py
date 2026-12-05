@@ -60,7 +60,7 @@ def _resolve_items(doctype, items):
     return [item for item in items if item not in custom], list(items)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["GET"])  # the Desk dashboard fetches it with type: "GET"
 def get_open_count(doctype, name, items=None):
     """Drop-in replacement for frappe.desk.notifications.get_open_count."""
     if frappe.flags.in_migrate or frappe.flags.in_install:

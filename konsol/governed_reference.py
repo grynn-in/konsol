@@ -70,7 +70,7 @@ class GovernedReferenceDocument(Document):
         if self.status == _PUBLISHED or (before and before.status == _PUBLISHED):
             self._resync()
 
-    @frappe.whitelist()
+    @frappe.whitelist(methods=["POST"])  # writes: never on a GET (konsol#616)
     def publish(self):
         """Publish: save (which re-syncs) + request a governed rebuild."""
         check_epm_admin()
@@ -79,7 +79,7 @@ class GovernedReferenceDocument(Document):
         self.save()
         self._request_rebuild("Publish")
 
-    @frappe.whitelist()
+    @frappe.whitelist(methods=["POST"])  # writes: never on a GET (konsol#616)
     def unpublish(self):
         """Unpublish (Inactive): save (which re-syncs) + governed rebuild."""
         check_epm_admin()

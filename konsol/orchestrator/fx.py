@@ -192,7 +192,7 @@ def normalize_fx_rows(rows: Optional[Sequence], cols: Optional[Sequence]) -> Lis
     return out
 
 
-@whitelist()
+@whitelist(methods=["GET"])
 def get_fx_rates(**filters) -> List[Dict]:
     """Read-only: return the FX rates for the SPA, filtered + normalized.
 

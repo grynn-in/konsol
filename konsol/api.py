@@ -1427,7 +1427,7 @@ def _loaded_tb_periods(years, ch_settings, table, entities):
 # Data Retrieval Endpoints
 # ---------------------------------------------------------------------------
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET"])
 def health():
     """Health check endpoint with ClickHouse connectivity status.
 
@@ -1451,7 +1451,7 @@ def health():
     }
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["GET"])
 def epm_value(entity, year, period, account, measure="",
               scenario="actuals", fact=None, dimensions=None, scenario_id="",
               hierarchy=None, node=None, hierarchy_node=None, layer=""):
@@ -1591,7 +1591,7 @@ def excel_addin_auth():
     return {"token": token, "user": frappe.session.user}
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET"])
 def excel_addin_whoami():
     """Return current user (cookie session or X-Konsolidat-Token)."""
     user = frappe.session.user
@@ -2234,7 +2234,7 @@ def budget_save_batch():
 # PRD-8: Consolidation Hierarchy API
 # ---------------------------------------------------------------------------
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["GET"])
 def get_hierarchy_tree(consolidation_group=None, as_of=None):
     """Return consolidation hierarchy as nested JSON tree.
 
@@ -2339,7 +2339,7 @@ def _ownership_as_of(as_of=None):
 # Reporting Hierarchy API (management rollups — not legal entities)
 # ---------------------------------------------------------------------------
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["GET"])
 def get_reporting_hierarchy_tree(hierarchy_name=None, as_of=None):
     """Return a management reporting hierarchy as nested JSON, as of a date.
 
@@ -2499,7 +2499,7 @@ def airbyte_sync_complete():
     }
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["GET"])
 def connector_health():
     """Per-connector sync health for the operator dashboard.
 
@@ -2539,7 +2539,7 @@ FISCAL_PERIODS_DEDUP_SQL = (
 )
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["GET"])
 def fx_rates(from_currency=None, to_currency=None, rate_type=None, as_of=None, fiscal_year=None,
              fiscal_period=None, limit=500, rate_set=None):
     """Read-only: the group's governed exchange rates, the ones translation uses.
