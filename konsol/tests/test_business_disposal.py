@@ -605,6 +605,9 @@ class _Site:
         #: the other Business Disposal documents on the site: {name, ownership_period, docstatus}
         self.disposals = [dict(d) for d in (disposals or [])]
         self.synced, self.opened, self.flag_at_write, self.loaded = [], [], [], []
+        #: konsolidat#310 S5: periods the controller created, and the order of
+        #: every write to a period (insert, submit, cancel, db_set)
+        self.created, self.events = [], []
         site = self
         M.frappe.flags = types.SimpleNamespace(from_business_combination=False)
         M.frappe.db = types.SimpleNamespace(sql=self._sql, get_value=self._get_value, exists=self._exists)
@@ -684,6 +687,8 @@ class _Site:
         return next((row["name"] for row in self.ownership if _match(row, filters)), None)
 
     def _get_doc(self, doctype, name=None):
+        if isinstance(doctype, dict):
+            return self._new_doc(dict(doctype))
         assert doctype == "Ownership Period", doctype
         for row in self.ownership:
             if row["name"] == name:
@@ -693,12 +698,48 @@ class _Site:
 
                 def db_set(field, value, *a, **k):
                     site.flag_at_write.append(M.frappe.flags.from_business_combination)
+                    site.events.append(("db_set", doc.name, field))
                     original(field, value)
 
+                def cancel():
+                    site.flag_at_write.append(M.frappe.flags.from_business_combination)
+                    site.events.append(("cancel", doc.name))
+                    doc.docstatus = 2
+                    next(r for r in site.ownership if r["name"] == doc.name)["docstatus"] = 2
+
                 doc.db_set = db_set
+                doc.cancel = cancel
                 self.loaded.append(doc)
                 return doc
         raise AssertionError(f"no Ownership Period {name}")
+
+    def _new_doc(self, fields):
+        """``frappe.get_doc({...})``: a new Ownership Period. ``insert`` names
+        it as the period's ``autoname`` would (``…-1`` when it amends a
+        cancelled one) and adds it to the site; ``submit`` marks it submitted."""
+        assert fields.pop("doctype") == "Ownership Period", fields
+        doc = _OwnershipPeriodDoc(**fields)
+        site = self
+
+        def insert(*a, **k):
+            site.flag_at_write.append(M.frappe.flags.from_business_combination)
+            date = _getdate(doc.effective_date).isoformat()
+            doc.name = (f"{doc.amended_from}-1" if doc.get("amended_from")
+                        else f"OP-{doc.owner_node}-{doc.data_area_id}-{date}")
+            doc.docstatus = 0
+            site.ownership.append({**{k: v for k, v in doc.__dict__.items() if k != "db_sets"}})
+            site.events.append(("insert", doc.name))
+            return doc
+
+        def submit(*a, **k):
+            site.flag_at_write.append(M.frappe.flags.from_business_combination)
+            doc.docstatus = 1
+            next(r for r in site.ownership if r["name"] == doc.name)["docstatus"] = 1
+            site.events.append(("submit", doc.name))
+
+        doc.insert, doc.submit = insert, submit
+        self.created.append(doc)
+        return doc
 
 
 def _deal(**over):
@@ -1314,3 +1355,144 @@ def test_submit_and_cancel_request_the_scenarios_build():
     del requests[:]
     deal.on_cancel()
     assert requests == [("Business Disposal", "on_cancel", "scenarios")]
+
+
+# -- konsolidat#310 S5: the retained interest's successor Ownership Period -----------
+# Q2 B (Deepak Pai, 22 Nov 2026; build answers 5 Dec 2026): a disposal that
+# keeps a stake closes the holding on the disposal date, as a full disposal
+# does, and starts a successor period for the kept stake on the next day, at
+# the retained %, under the declared method. Cancel undoes both, successor first.
+
+SUCCESSOR = "OP-CG-ZZG-ZZE-2026-01-01"
+
+
+def _retained_deal(**over):
+    fields = dict(share_disposed_pct=60, retained_interest_pct=20, retained_interest_method="equity",
+                  retained_interest_fair_value=360, retained_interest_currency="EUR",
+                  disposer_node="CG-ZZG")
+    fields.update(over)
+    return _deal(**fields)
+
+
+def _retained_site(**over):
+    return _Site(root=dict(ROOT_RETAINED), ownership=[dict(HOLDING_80, owner_node="CG-ZZG")], **over)
+
+
+def test_on_submit_with_a_retained_interest_inserts_and_submits_the_successor():
+    site = _retained_site()
+    deal = _retained_deal()
+    deal.on_submit()
+    assert len(site.created) == 1
+    successor = site.created[0]
+    assert successor.owner_node == "CG-ZZG"
+    assert successor.consolidation_group == "ZZG" and successor.data_area_id == "ZZE"
+    assert _getdate(successor.effective_date) == datetime.date(2026, 1, 1)
+    assert successor.get("end_date") is None, "open-ended, as the closed period had been"
+    assert successor.ownership_pct == 20.0
+    assert successor.consolidation_method == "equity"
+    assert successor.get("supersedes") is None, "the disposal ends the holding itself"
+    # the holding is closed first, then the successor is inserted and submitted
+    kinds = [e[0] for e in site.events]
+    assert kinds.index("insert") > max(i for i, k in enumerate(kinds) if k == "db_set")
+    assert site.events[-2:] == [("insert", SUCCESSOR), ("submit", SUCCESSOR)]
+    # created under the deal's flag, like a Business Combination's period
+    assert site.flag_at_write and all(site.flag_at_write)
+    assert M.frappe.flags.from_business_combination is False
+    assert ("retained_ownership_period", SUCCESSOR) in deal.db_sets
+    assert ("ownership_period", "OP-ZZG-ZZE-2020-01-01") in deal.db_sets
+
+
+def test_the_successor_takes_the_declared_method_none_as_none():
+    """An IFRS 9 stake (method none) is still a link at the retained %: the
+    warehouse reads it as held, not consolidated, and not an exit."""
+    site = _retained_site()
+    _retained_deal(retained_interest_method="none").on_submit()
+    assert site.created[0].consolidation_method == "none"
+
+
+def test_the_successor_ends_where_the_closed_period_had_ended():
+    """A holding that already ended after the disposal date (a planned step)
+    hands that end to the successor; the closed period itself ends on the
+    disposal date."""
+    site = _Site(root=dict(ROOT_RETAINED),
+                 ownership=[dict(HOLDING_80, owner_node="CG-ZZG", end_date="2026-06-30")])
+    _retained_deal().on_submit()
+    assert str(site.created[0].end_date) == "2026-06-30"
+
+
+def test_the_successor_falls_back_to_the_closed_periods_owner_when_no_disposer_is_set():
+    site = _retained_site()
+    _retained_deal(disposer_node=None).on_submit()
+    assert site.created[0].owner_node == "CG-ZZG"
+
+
+def test_a_reapproved_disposal_amends_its_cancelled_successor():
+    """Approve, cancel, amend, approve: the first successor still holds the
+    name, so the new one is recorded as its amendment (as Business Combination
+    does for the period it creates)."""
+    cancelled = {"name": SUCCESSOR, "consolidation_group": "ZZG", "data_area_id": "ZZE",
+                 "owner_node": "CG-ZZG", "effective_date": "2026-01-01", "end_date": None,
+                 "ownership_pct": 20, "consolidation_method": "equity", "docstatus": 2}
+    site = _Site(root=dict(ROOT_RETAINED), ownership=[dict(HOLDING_80, owner_node="CG-ZZG"), cancelled])
+    deal = _retained_deal()
+    deal.on_submit()
+    assert site.created[0].amended_from == SUCCESSOR
+    assert ("retained_ownership_period", SUCCESSOR + "-1") in deal.db_sets
+
+
+def test_no_successor_when_nothing_is_retained():
+    site = _Site()
+    deal = _deal()
+    deal.on_submit()
+    assert site.created == []
+    assert not any(field == "retained_ownership_period" for field, _ in deal.db_sets)
+    assert not any(e[0] in ("insert", "submit", "cancel") for e in site.events)
+
+
+def test_on_cancel_cancels_the_successor_first_then_reopens_the_closed_period():
+    site = _retained_site()
+    deal = _retained_deal()
+    deal.on_submit()
+    del site.events[:]
+    del site.flag_at_write[:]
+    deal.on_cancel()
+    assert site.events[0] == ("cancel", SUCCESSOR)
+    reopen = [e for e in site.events[1:] if e[0] == "db_set"]
+    assert reopen and all(e[1] == "OP-ZZG-ZZE-2020-01-01" for e in reopen)
+    assert len(reopen) == len(site.events) - 1
+    assert site.flag_at_write and all(site.flag_at_write)
+    assert M.frappe.flags.from_business_combination is False
+    assert next(r for r in site.ownership if r["name"] == SUCCESSOR)["docstatus"] == 2
+
+
+def test_on_cancel_skips_a_successor_already_cancelled_or_gone():
+    site = _retained_site()
+    deal = _retained_deal(docstatus=1, ownership_period="OP-ZZG-ZZE-2020-01-01",
+                          retained_ownership_period="OP-GONE")
+    deal.on_cancel()
+    assert not any(e[0] == "cancel" for e in site.events)
+    cancelled = {"name": SUCCESSOR, "consolidation_group": "ZZG", "data_area_id": "ZZE",
+                 "owner_node": "CG-ZZG", "effective_date": "2026-01-01", "docstatus": 2}
+    site = _Site(root=dict(ROOT_RETAINED), ownership=[dict(HOLDING_80, owner_node="CG-ZZG"), cancelled])
+    _retained_deal(docstatus=1, ownership_period="OP-ZZG-ZZE-2020-01-01",
+                   retained_ownership_period=SUCCESSOR).on_cancel()
+    assert not any(e[0] == "cancel" for e in site.events)
+
+
+def test_before_cancel_does_not_count_its_own_successor_as_a_later_period():
+    closed = dict(HOLDING_80, owner_node="CG-ZZG", end_date="2025-12-31", is_disposal=1,
+                  disposal_date="2025-12-31", disposal_price=9000)
+    successor = {"name": SUCCESSOR, "consolidation_group": "ZZG", "data_area_id": "ZZE",
+                 "owner_node": "CG-ZZG", "effective_date": "2026-01-01", "end_date": None,
+                 "ownership_pct": 20, "consolidation_method": "equity", "docstatus": 1}
+    site = _Site(root=dict(ROOT_RETAINED), ownership=[closed, successor])
+    _retained_deal(docstatus=1, ownership_period="OP-ZZG-ZZE-2020-01-01",
+                   retained_ownership_period=SUCCESSOR).before_cancel()
+    assert site.opened
+    # any OTHER later period still refuses, and the successor is not named
+    later = dict(successor, name="OP-CG-ZZG-ZZE-2026-07-01", effective_date="2026-07-01")
+    _Site(root=dict(ROOT_RETAINED), ownership=[closed, successor, later])
+    message = _refused(_retained_deal(docstatus=1, ownership_period="OP-ZZG-ZZE-2020-01-01",
+                                      retained_ownership_period=SUCCESSOR).before_cancel)
+    assert "OP-CG-ZZG-ZZE-2026-07-01" in message
+    assert SUCCESSOR not in message
