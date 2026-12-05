@@ -122,19 +122,15 @@ class Dataset(Document):
 
     def _sync_json_fields(self):
         """Mirror the child tables into the hidden JSON fields read by api.py /
-        schema_apply.py. Only overwrite when the child table is populated so a
-        legacy record carrying raw JSON (no child rows yet) is left intact."""
-        if self.fact_measures:
-            self.measures = json.dumps(sorted(r.measure for r in self.fact_measures))
-        elif not self.measures:
-            self.measures = "[]"
-
-        if self.fact_dimensions:
-            self.dimensions = json.dumps(
-                sorted(r.dimension for r in self.fact_dimensions)
-            )
-        elif not self.dimensions:
-            self.dimensions = "[]"
+        schema_apply.py. The child rows are the only source: the mirror is
+        rebuilt from them on every save, `[]` included, so removing the last
+        row removes the name from the read path too (konsol#658). No shipped
+        Dataset (defaults/dataset.json) and no patch carries raw JSON without
+        child rows, so there is no legacy record to protect."""
+        self.measures = json.dumps(sorted(r.measure for r in self.fact_measures or []))
+        self.dimensions = json.dumps(
+            sorted(r.dimension for r in self.fact_dimensions or [])
+        )
 
     @frappe.whitelist()
     def publish(self):
