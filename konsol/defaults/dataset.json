@@ -28,11 +28,11 @@
     "measure": "transaction_count"
    },
    {
-    "measure": "ytd_net_amount"
+    "measure": "cumulative_balance"
    }
   ],
   "fact_dimensions": [],
-  "reroute_measure": "ytd_net_amount",
+  "reroute_measure": "cumulative_balance",
   "reroute_table": "epm_gold.gold_balance_sheet",
   "reroute_column": "cumulative_balance"
  },

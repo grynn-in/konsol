@@ -241,7 +241,7 @@ def _trial_balance_measure_names():
 
     These are the GL-grain measures of the published trial-balance fact, MINUS
     any measure that fact reroutes to a different table. A rerouted measure is
-    served from elsewhere at query time (e.g. ytd_net_amount is read from
+    served from elsewhere at query time (e.g. cumulative_balance is read from
     gold_balance_sheet.cumulative_balance, a column absent from
     silver_gl_entries) and is NOT computable in gold_trial_balance, so it must
     not enter base_measures.

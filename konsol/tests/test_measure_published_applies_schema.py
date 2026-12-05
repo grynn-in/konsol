@@ -632,7 +632,7 @@ def _load(path, name):
 
 def test_a_patch_saving_a_published_measure_applies_nothing():
     for patch, measure, field, value in (
-            ("declare_ytd_measure_as_last", "ytd_net_amount", "cube_type", "last"),
+            ("declare_ytd_measure_as_last", "ytd_net_amount", "cube_type", "last"),  # historical name
             ("update_period_net_measure_expression", "period_net_amount", "expression",
              "sum(debit_amount) - sum(credit_amount)")):
         _reset()
@@ -794,13 +794,13 @@ def test_upsert_accepts_every_cube_type_the_doctype_allows():
         assert _STORE[NAME]["cube_type"] == cube_type
 
 
-def test_a_bundle_carrying_the_shipped_ytd_net_amount_applies():
+def test_a_bundle_carrying_the_shipped_cumulative_balance_applies():
     with open(os.path.join(_APP, "defaults", "measure.json")) as f:
-        ytd = next(r for r in json.load(f) if r["name"] == "ytd_net_amount")
+        ytd = next(r for r in json.load(f) if r["name"] == "cumulative_balance")
     _reset()
     spec = {k: v for k, v in ytd.items() if k not in ("doctype", "name")}
     config_service.apply_config({"measures": [spec]})
-    assert _STORE["ytd_net_amount"]["cube_type"] == "last"
+    assert _STORE["cumulative_balance"]["cube_type"] == "last"
 
 
 # --- the expression is checked when it is published (konsol#229) ----------

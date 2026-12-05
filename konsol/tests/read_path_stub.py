@@ -24,7 +24,7 @@ DEFAULT_MEASURES = {
     "period_debit": "sum",
     "period_credit": "sum",
     "transaction_count": "sum",
-    "ytd_net_amount": "last",
+    "cumulative_balance": "last",
     "period_amount": "sum",
     "annual_amount": "sum",
     "variance_abs": "sum",
