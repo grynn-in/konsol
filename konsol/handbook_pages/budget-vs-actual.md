@@ -91,7 +91,7 @@ The group root has a field, **Budget Exit Treatment** (`budget_exit_treatment`).
 
 Under **Follow ownership**, the consolidated budget derecognises an entity that leaves the group inside a budget year. It does so in the entity's exit period. It reverses the balance-sheet balances the budget carried for the entity, its unbalanced plug, its CTA and its NCI. The offset goes to the root's Exit Gain/Loss Account. If a full Business Disposal ended the link, it goes to the Disposal Gain/Loss Account. This is a separate budget layer, **Ownership exit**.
 
-The exit-period P&L follows the root's Partial Period Treatment. Under Stub trial balance there is no budget stub, so the whole period is used.
+The exit-period P&L follows the root's Partial Period Treatment. Under Stub trial balance there is no budget stub, so the whole period is used. The actuals do not prorate a bare exit's P&L yet (konsol#652), so under Pro-rate by days the budget and the actuals differ in the exit period until that lands.
 
 As approved, scope line: refused at save. Not built yet.
 
