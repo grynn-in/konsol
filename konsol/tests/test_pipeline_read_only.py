@@ -104,9 +104,11 @@ def test_writing_endpoints_are_post_only():
 
 
 def test_reading_endpoints_stay_get():
+    """The two reads are reachable by GET and only by GET: declared, not left
+    undeclared (konsol#474; an undeclared method accepts both verbs)."""
     fns = _api_functions()
     for name in ("get_run", "launch_options"):
-        assert _whitelist_methods(fns[name]) is None, name
+        assert _whitelist_methods(fns[name]) == ["GET"], name
 
 
 def test_host_whitelist_shim_accepts_methods_kwarg():

@@ -220,7 +220,7 @@ def start_run(definition: Optional[str] = None, params=None) -> str:
     return doc.name
 
 
-@whitelist()
+@whitelist(methods=["GET"])
 def get_run(run_name: str) -> Dict:
     """Return a Pipeline Run snapshot for the konsol-exec timeline.
 
@@ -228,10 +228,15 @@ def get_run(run_name: str) -> Dict:
     ended_at, rows, output, error}]}`` — the PRD-6 child rows the SPA
     normalises via ``runModel.normalizeRun``. Read-only; safe to poll or call
     off the ``orchestrator_step`` realtime event.
+
+    Gated by the run's own read permission (konsol#616: ``frappe.get_doc``
+    checks nothing, so any logged-in user could read any run). Whoever a site
+    lets read Pipeline Runs may poll one; nobody else.
     """
     import frappe
 
     run_doc = frappe.get_doc("Pipeline Run", run_name)
+    run_doc.check_permission("read")
     steps = []
     for row in run_doc.steps or []:
         steps.append(
@@ -308,7 +313,7 @@ def resume_run(run_name: str, step_id: str) -> str:
     return run_name
 
 
-@whitelist()
+@whitelist(methods=["GET"])
 def launch_options(fiscal_year: Optional[str] = None) -> Dict:
     """Option lists for the konsol-exec launch form (so the 4 fields are
     dropdowns, not free text).

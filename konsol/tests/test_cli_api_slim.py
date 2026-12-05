@@ -12,11 +12,13 @@ import ast
 import os
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+#: Each declares its one verb (konsol#474). diff_config_api is a read on POST:
+#: the bundle it diffs travels in the body (test_close_api_contract.READS_OVER_POST).
 KEPT = {
     "apply_schema_api": ["POST"],
-    "get_schema_status_api": None,
-    "export_config_api": None,
-    "diff_config_api": None,
+    "get_schema_status_api": ["GET"],
+    "export_config_api": ["GET"],
+    "diff_config_api": ["POST"],
     "apply_config_api": ["POST"],
 }
 

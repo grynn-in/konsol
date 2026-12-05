@@ -132,7 +132,7 @@ class Dataset(Document):
             sorted(r.dimension for r in self.fact_dimensions or [])
         )
 
-    @frappe.whitelist()
+    @frappe.whitelist(methods=["POST"])  # writes: never on a GET (konsol#616)
     def publish(self):
         """Publish this fact: apply schema (DDL + dbt source) + trigger rebuild."""
         check_epm_admin()
@@ -140,7 +140,7 @@ class Dataset(Document):
         self.save()
         apply_and_rebuild(self, "Publish")
 
-    @frappe.whitelist()
+    @frappe.whitelist(methods=["POST"])  # writes: never on a GET (konsol#616)
     def unpublish(self):
         """Unpublish (deactivate) this fact. Never drops the ClickHouse table —
         physical teardown stays a deliberate manual admin action."""

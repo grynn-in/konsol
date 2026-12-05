@@ -151,7 +151,7 @@ class Measure(Document):
                 return True
         return False
 
-    @frappe.whitelist()
+    @frappe.whitelist(methods=["POST"])  # writes: never on a GET (konsol#616)
     def publish(self):
         """Publish this measure. The save applies the schema, once (#299).
 
@@ -169,7 +169,7 @@ class Measure(Document):
             self.flags.pop("apply_schema", None)
         return self.flags.build_approval
 
-    @frappe.whitelist()
+    @frappe.whitelist(methods=["POST"])  # writes: never on a GET (konsol#616)
     def unpublish(self):
         """Unpublish (deactivate) this measure. The save applies the schema, once (#299).
 

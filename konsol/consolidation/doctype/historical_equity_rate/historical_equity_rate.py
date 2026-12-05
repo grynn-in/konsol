@@ -30,7 +30,7 @@ _BLANK = ["is", "not set"]
 _NODE_FIELDS = ["name", "consolidation_group", "parent_consolidation_group", "reporting_currency"]
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["GET"])
 def presentation_currencies(consolidation_group):
     """The form's read of :func:`_presentation_currencies`: the currencies a
     rate recorded under ``consolidation_group`` may convert into.
