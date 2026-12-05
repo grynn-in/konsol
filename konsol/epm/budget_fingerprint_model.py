@@ -33,7 +33,8 @@ every month as the actual rates arrive):
   supersession are hashed. Acquisition
   and disposal prices are not hashed: a budget does not consume them;
 - the group roots' budget policy (konsol#552 K6, Q6 a, 5 Dec 2026):
-  budget_exit_treatment, partial_period_treatment and exit_gain_loss_account.
+  budget_exit_treatment, partial_period_treatment, exit_gain_loss_account,
+  disposal_gain_loss_account and nci_account.
 
 Each row's text is hashed with its kind, and the hashes are summed mod
 2**256 (never XORed: two equal hashes would cancel), so the result is
@@ -77,9 +78,11 @@ OWNERSHIP_GRAIN = ("consolidation_group", "data_area_id", "owner_group", "owner_
                    "is_first_acquisition", "is_disposal", "disposal_date", "supersedes",
                    "superseded_end_date")
 OWNERSHIP_VALUES = (("ownership_pct", 2),)
-#: The group root's policy (konsol#552 K6): the three fields a budget's
-#: treatment of an exit reads. No other group field is hashed.
-POLICY_FIELDS = ("budget_exit_treatment", "partial_period_treatment", "exit_gain_loss_account")
+#: The group root's policy (konsol#552 K6): the fields a budget's treatment of
+#: an exit reads. No other group field is hashed. The same list as
+#: ConsolidationGroup.BUDGET_POLICY_FIELDS (a test pins that they agree).
+POLICY_FIELDS = ("budget_exit_treatment", "partial_period_treatment", "exit_gain_loss_account",
+                 "disposal_gain_loss_account", "nci_account")
 POLICY_GRAIN = ("consolidation_group",) + POLICY_FIELDS
 
 
@@ -139,7 +142,8 @@ def input_fingerprint(rate_sheets, annual_inputs, entry_lines, weights, historic
     hashed (konsol#552: a holding without budget rows can exit too).
     ``group_policy`` are the group roots, ``{"consolidation_group",
     "budget_exit_treatment", "partial_period_treatment",
-    "exit_gain_loss_account"}`` each (konsol#552 K6): a change to the policy
+    "exit_gain_loss_account", "disposal_gain_loss_account", "nci_account"}``
+    each (konsol#552 K6): a change to the policy
     reads an Approved Budget as stale. Any other key on a root is not read.
     ``weights`` may hold every profile: only the profiles the
     annual rows name are hashed.
