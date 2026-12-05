@@ -8,6 +8,11 @@ each rule has a basis. Share of Pool splits the sender's whole pool; Declared
 Rate charges a rate per driver unit, held on the Rates table by step in dated
 windows that may not overlap. A Declared Rate step needs Declared Allocation
 Account mode, because the charge is credited to the sender on that account.
+
+konsol#755: a Cost Pool Account (or an account under a pool heading) and the
+Allocation Account may not be intercompany (Main Account.allow_ic): consolidation
+eliminates those balances, so the group view would count the allocated cost
+twice. The run re-checks at its approval; an Account Set driver is not checked.
 """
 from fractions import Fraction
 
