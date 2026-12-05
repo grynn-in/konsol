@@ -1139,3 +1139,19 @@ def test_a_proportional_declaration_superseded_by_a_full_one_before_the_window_s
 def test_a_proportional_declaration_superseded_inside_the_window_still_refuses():
     _Site(declarations=[DECLARATION, dict(DECLARATION, consolidation_method="full", effective_date="2025-12-10")])
     assert "is declared a joint operation of ZZG" in _refused(_deal().validate)
+
+
+def test_submit_and_cancel_request_the_scenarios_build():
+    """The disposal ends and reopens the Ownership Period with db_set, so the
+    period's own on_submit/on_cancel never run; the budget's ownership-exit
+    layer is in the scenarios domain, so the disposal requests that build."""
+    _Site()
+    requests = []
+    M.queue_build_request = lambda doc, method, scope=None: requests.append((doc.doctype, method, scope))
+    deal = _deal()
+    deal.validate()
+    deal.on_submit()
+    assert requests == [("Business Disposal", "on_submit", "scenarios")]
+    del requests[:]
+    deal.on_cancel()
+    assert requests == [("Business Disposal", "on_cancel", "scenarios")]

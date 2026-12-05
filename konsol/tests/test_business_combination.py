@@ -2015,3 +2015,18 @@ def test_a_stake_that_ended_on_the_deal_date_is_still_a_step_acquisition():
     deal = _deal(share_acquired_pct=80)
     deal.validate()
     assert "step acquisitions are not supported yet (konsolidat#348)" in _refused(deal.before_submit)
+
+
+def test_submit_and_cancel_request_the_scenarios_build():
+    """A deal that only writes figures onto an existing submitted Ownership
+    Period (db_set) never reaches the period's own build request."""
+    _Site()
+    requests = []
+    M.queue_build_request = lambda doc, method, scope=None: requests.append((doc.doctype, method, scope))
+    deal = _deal(share_acquired_pct=80)
+    deal.validate()
+    deal.on_submit()
+    assert requests == [("Business Combination", "on_submit", "scenarios")]
+    del requests[:]
+    deal.on_cancel()
+    assert requests == [("Business Combination", "on_cancel", "scenarios")]
