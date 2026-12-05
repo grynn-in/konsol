@@ -29,11 +29,6 @@ CHILD_TABLE = "epm_staging.business_disposal_proceeds"
 CHILD_FOLDER = "business_disposal_proceeds"
 CHILD_NAME = "Business Disposal Proceeds"
 
-RETAINED_SENTENCE = (
-    "Partial disposals that keep an interest are not supported yet; "
-    "dispose of the full holding or record the change as an ownership step"
-)
-
 
 # -- the JSON shape ------------------------------------------------------------
 
@@ -86,10 +81,48 @@ def test_deal_tab_carries_the_declared_inputs():
     assert retained["fieldtype"] == "Percent"
     assert retained.get("reqd", 0) == 0
     assert "default" not in retained
-    assert "not supported yet" in retained["description"]
+    assert "Must be 0" not in retained["description"]
+    assert "not supported yet" not in retained["description"]
+    assert fields["share_disposed_pct"]["label"] == "Share Sold %"
+    assert "sold" in fields["share_disposed_pct"]["description"].lower()
     assert fields["ownership_period"]["fieldtype"] == "Link"
     assert fields["ownership_period"]["options"] == "Ownership Period"
     assert fields["ownership_period"]["read_only"] == 1
+
+
+def test_retained_interest_section_on_the_disposal_tab():
+    doc = _json("business_disposal")
+    fields = _fields(doc)
+    order = [f["fieldname"] for f in doc["fields"]]
+    section = fields["retained_interest_section"]
+    assert section["fieldtype"] == "Section Break" and section["label"] == "Retained Interest"
+    assert section["depends_on"] == "eval:doc.retained_interest_pct > 0"
+    tab_result_at = order.index("tab_result")
+    assert order.index("tab_deal") < order.index("retained_interest_section") < tab_result_at
+    mandatory = 'eval:doc.retained_interest_pct > 0'
+    expected = {
+        "retained_interest_method": ("Select", None),
+        "retained_interest_fair_value": ("Currency", None),
+        "retained_interest_currency": ("Link", "ISO Currency"),
+        "retained_ownership_period": ("Link", "Ownership Period"),
+    }
+    for fn, (ftype, options) in expected.items():
+        f = fields[fn]
+        assert f["fieldtype"] == ftype, fn
+        assert f.get("options") == options or options is None, fn
+        assert f.get("description"), f"{fn}: help text"
+        assert f["label"] == f["label"].title().replace("Of", "of") or f["label"][0].isupper(), fn
+        assert order.index("retained_interest_section") < order.index(fn) < tab_result_at, fn
+    assert fields["retained_interest_method"]["options"] == "\nequity\nnone"
+    for fn in ("retained_interest_method", "retained_interest_fair_value", "retained_interest_currency"):
+        assert fields[fn]["mandatory_depends_on"] == mandatory, fn
+        assert not fields[fn].get("reqd"), fn
+        assert "default" not in fields[fn], fn
+    assert fields["retained_ownership_period"]["read_only"] == 1
+    # the group-currency figure sits with the proceeds on the Result tab
+    group_fv = fields["retained_interest_fair_value_group"]
+    assert group_fv["fieldtype"] == "Currency" and group_fv["read_only"] == 1
+    assert order.index("tab_result") < order.index("retained_interest_fair_value_group")
 
 
 def test_proceeds_table_and_read_only_result():
@@ -221,6 +254,7 @@ ROOT_IFRS = {
 HEADER = {"consolidation_group": "ZZG", "disposed_entity": "ZZE", "disposal_date": "2025-12-31",
           "share_disposed_pct": 80, "retained_interest_pct": 0, "proceeds_currency": "EUR"}
 CASH_9000 = [{"component": "Cash", "amount": 9000, "currency": "EUR"}]
+ROOT_RETAINED = dict(ROOT_IFRS, retained_interest_account="ZZ1600")
 EUR_ONLY = lambda currency: 1.0 if currency == "EUR" else None  # noqa: E731
 
 
@@ -267,11 +301,119 @@ def test_at_least_one_proceeds_line_and_no_negative_amount():
     assert any("Proceeds line 1 (Cash)" in s and "below 0" in s for s in found), found
 
 
-def test_a_retained_interest_is_refused_by_the_sentence():
+RETAINED = dict(HEADER, share_disposed_pct=60, retained_interest_pct=20,
+                retained_interest_method="equity", retained_interest_fair_value=360,
+                retained_interest_currency="EUR")
+
+
+def test_a_disposal_that_keeps_an_interest_is_accepted_when_share_plus_retained_is_the_holding():
     m = _model()
-    header = dict(HEADER, share_disposed_pct=60, retained_interest_pct=20)
-    found = m.problems(header, CASH_9000, ROOT_IFRS, _facts())
-    assert any(RETAINED_SENTENCE in s for s in found), found
+    assert m.problems(RETAINED, CASH_9000, ROOT_RETAINED, _facts()) == []
+    for method in ("equity", "none"):
+        assert m.problems(dict(RETAINED, retained_interest_method=method), CASH_9000, ROOT_RETAINED, _facts()) == []
+    assert not any("not supported yet" in s for s in m.problems(RETAINED, CASH_9000, ROOT_RETAINED, _facts()))
+
+
+def test_share_plus_retained_must_equal_the_holding():
+    m = _model()
+    found = m.problems(dict(RETAINED, retained_interest_pct=10), CASH_9000, ROOT_RETAINED, _facts())
+    assert any("Share Sold 60% plus Retained Interest 10% must equal the group's current holding "
+               "of 80% in ZZE" in s for s in found), found
+    # no retained interest: the share sold alone must be the holding
+    found = m.problems(dict(HEADER, share_disposed_pct=60), CASH_9000, ROOT_IFRS, _facts())
+    assert any("Share Sold 60% plus Retained Interest 0% must equal" in s for s in found), found
+
+
+def test_a_negative_retained_interest_is_refused():
+    m = _model()
+    found = m.problems(dict(RETAINED, retained_interest_pct=-5), CASH_9000, ROOT_RETAINED, _facts())
+    assert any("Retained Interest must not be below 0" in s for s in found), found
+
+
+def test_a_retained_interest_needs_a_method_a_fair_value_and_a_currency():
+    m = _model()
+    found = m.problems(dict(RETAINED, retained_interest_method=""), CASH_9000, ROOT_RETAINED, _facts())
+    assert any("Retained Interest Method is required when an interest is retained (equity or none)" in s
+               for s in found), found
+    found = m.problems(dict(RETAINED, retained_interest_method="fvtpl"), CASH_9000, ROOT_RETAINED, _facts())
+    assert any('Retained Interest Method "fvtpl" is not one of equity, none' in s for s in found), found
+    found = m.problems(dict(RETAINED, retained_interest_fair_value=None), CASH_9000, ROOT_RETAINED, _facts())
+    assert any("Retained Interest Fair Value is required when an interest is retained" in s for s in found), found
+    found = m.problems(dict(RETAINED, retained_interest_fair_value=-1), CASH_9000, ROOT_RETAINED, _facts())
+    assert any("Retained Interest Fair Value must not be below 0" in s for s in found), found
+    found = m.problems(dict(RETAINED, retained_interest_currency=""), CASH_9000, ROOT_RETAINED, _facts())
+    assert any("Retained Interest Currency is required when an interest is retained" in s for s in found), found
+
+
+def test_a_fair_value_of_zero_is_allowed():
+    m = _model()
+    assert m.problems(dict(RETAINED, retained_interest_fair_value=0), CASH_9000, ROOT_RETAINED, _facts()) == []
+
+
+def test_with_no_retained_interest_a_method_or_fair_value_left_set_is_refused():
+    m = _model()
+    found = m.problems(dict(HEADER, retained_interest_method="equity"), CASH_9000, ROOT_IFRS, _facts())
+    assert any("Retained Interest Method must be blank when Retained Interest % is 0" in s for s in found), found
+    found = m.problems(dict(HEADER, retained_interest_fair_value=100), CASH_9000, ROOT_IFRS, _facts())
+    assert any("Retained Interest Fair Value must be blank when Retained Interest % is 0" in s
+               for s in found), found
+    assert m.problems(dict(HEADER, retained_interest_method="", retained_interest_fair_value=0),
+                      CASH_9000, ROOT_IFRS, _facts()) == []
+
+
+def test_the_retained_interest_account_is_required_when_an_interest_is_retained():
+    m = _model()
+    root = dict(ROOT_RETAINED, retained_interest_account="")
+    found = m.problems(RETAINED, CASH_9000, root, _facts())
+    assert any("Retained Interest Account is required" in s for s in found), found
+    # a plain full disposal does not need it
+    assert m.problems(HEADER, CASH_9000, dict(ROOT_IFRS, retained_interest_account=""), _facts()) == []
+
+
+PRORATE_REFUSAL = (
+    "Business Disposal: Disposing of a partly owned subsidiary part-way through a period is not "
+    "supported yet under Pro-rate by days; set Partial Period Treatment to Whole period or "
+    "dispose of it at a period end."
+)
+
+
+def test_a_partly_owned_subsidiary_disposed_mid_period_under_prorate_is_refused_by_name():
+    m = _model()
+    root = dict(ROOT_RETAINED, partial_period_treatment="Pro-rate by days")
+    facts = _facts(current_holding_pct=80, disposal_period_end="2025-12-31")
+    header = dict(RETAINED, disposal_date="2025-12-15")
+    assert PRORATE_REFUSAL in m.problems(header, CASH_9000, root, facts)
+    # at the period end, wholly owned, or another treatment: not refused
+    assert PRORATE_REFUSAL not in m.problems(dict(header, disposal_date="2025-12-31"), CASH_9000, root, facts)
+    full = dict(HEADER, share_disposed_pct=100, disposal_date="2025-12-15")
+    assert PRORATE_REFUSAL not in m.problems(full, CASH_9000, root, _facts(current_holding_pct=100,
+                                             disposal_period_end="2025-12-31"))
+    whole = dict(root, partial_period_treatment="Whole period")
+    assert PRORATE_REFUSAL not in m.problems(header, CASH_9000, whole, facts)
+    # the period end is unknown: the rule cannot fire (the controller always supplies it)
+    assert PRORATE_REFUSAL not in m.problems(header, CASH_9000, root, _facts(current_holding_pct=80))
+
+
+def test_totals_translates_the_retained_fair_value_at_the_closing_rate():
+    m = _model()
+    rate = lambda c: {"EUR": 1.0, "USD": 0.9}[c]  # noqa: E731
+    header = dict(RETAINED, retained_interest_fair_value=400, retained_interest_currency="USD")
+    result = m.totals(header, CASH_9000, rate)
+    assert result["retained_interest_fair_value_group"] == Decimal("360.00")
+    # nothing retained: zero, and no rate is needed for a blank currency
+    assert m.totals(HEADER, CASH_9000, rate)["retained_interest_fair_value_group"] == Decimal("0.00")
+    try:
+        m.totals(dict(header, retained_interest_currency="GBP"), CASH_9000, rate)
+    except (ValueError, KeyError):
+        pass
+    else:
+        raise AssertionError("expected a refusal for a currency with no rate")
+    try:
+        m.totals(header, CASH_9000, EUR_ONLY)
+    except ValueError as e:
+        assert "USD" in str(e)
+    else:
+        raise AssertionError("expected ValueError")
 
 
 def test_the_share_must_equal_the_groups_current_holding():
@@ -437,7 +579,7 @@ PERIOD_DEC_2025 = {"fiscal_year": 2025, "fiscal_period": 12, "period_code": "P12
                    "period_type": "Regular", "start_date": "2025-12-01", "end_date": "2025-12-31"}
 #: name -> (status, is_group, account_type)
 ACCOUNTS = {"ZZ1800": ("Published", 0, "Asset"), "ZZ4950": ("Published", 0, "Revenue"),
-            "ZZ1900": ("Published", 0, "Asset")}
+            "ZZ1900": ("Published", 0, "Asset"), "ZZ1600": ("Published", 0, "Asset")}
 HOLDING_80 = {"name": "OP-ZZG-ZZE-2020-01-01", "consolidation_group": "ZZG", "data_area_id": "ZZE",
               "effective_date": "2020-01-01", "end_date": None, "ownership_pct": 80,
               "consolidation_method": "full", "docstatus": 1}
@@ -585,6 +727,20 @@ def test_validate_computes_the_total_proceeds():
     assert deal.total_proceeds == 9000.0
 
 
+def test_validate_translates_the_retained_fair_value_and_accepts_a_retained_disposal():
+    _Site(root=dict(ROOT_RETAINED))
+    deal = _deal(share_disposed_pct=60, retained_interest_pct=20, retained_interest_method="equity",
+                 retained_interest_fair_value=360, retained_interest_currency="EUR")
+    deal.validate()
+    assert deal.retained_interest_fair_value_group == 360.0
+
+
+def test_validate_refuses_a_partly_owned_mid_period_disposal_under_prorate():
+    _Site(root=dict(ROOT_RETAINED, partial_period_treatment="Pro-rate by days"))
+    message = _refused(_deal(disposal_date="2025-12-15").validate)
+    assert "not supported yet under Pro-rate by days" in message
+
+
 JOINT_OPERATION = dict(HOLDING_80, name="OP-ZZG-ZZE-2020-01-01", owner_node="CG-ZZG-",
                        ownership_pct=50, consolidation_method="proportional")
 
@@ -692,8 +848,9 @@ def test_validate_refuses_a_group_without_a_root():
 
 def test_validate_throws_the_models_sentences():
     _Site()
-    message = _refused(_deal(share_disposed_pct=60, retained_interest_pct=20).validate)
-    assert RETAINED_SENTENCE in message
+    message = _refused(_deal(share_disposed_pct=60, retained_interest_pct=10, retained_interest_method="equity",
+                             retained_interest_fair_value=1, retained_interest_currency="EUR").validate)
+    assert "plus Retained Interest 10% must equal" in message
     _Site()
     message = _refused(_deal(share_disposed_pct=60).validate)
     assert "current holding" in message and "80" in message

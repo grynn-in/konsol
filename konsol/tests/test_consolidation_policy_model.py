@@ -51,7 +51,9 @@ def test_options_and_field_lists_are_the_design_s():
     assert M.ACCOUNT_FIELDS == (
         "goodwill_account", "fair_value_adjustment_account", "investment_account", "nci_account",
         "bargain_purchase_gain_account", "disposal_gain_loss_account", "disposal_proceeds_account",
-        "goodwill_amortisation_expense_account", "acquisition_costs_account", "exit_gain_loss_account")
+        "goodwill_amortisation_expense_account", "acquisition_costs_account", "exit_gain_loss_account",
+        "retained_interest_account")
+    assert M.LABELS["retained_interest_account"] == "Retained Interest Account"
     assert M.LABELS["goodwill_method"] == "NCI Measurement"
     assert set(M.LABELS) == set(M.POLICY_FIELDS) | set(M.ACCOUNT_FIELDS) | {"budget_exit_treatment"}
 
@@ -212,6 +214,24 @@ def test_required_accounts_for_amortised_goodwill():
 def test_required_accounts_for_a_disposal():
     required = M.required_accounts(IFRS_PARTIAL, {"kind": "disposal", "share_pct": 100})
     assert required == ["goodwill_account", "disposal_gain_loss_account", "disposal_proceeds_account"]
+
+
+def test_required_accounts_for_a_disposal_that_keeps_an_interest():
+    required = M.required_accounts(IFRS_PARTIAL, {"kind": "disposal", "retained_pct": 30})
+    assert required == ["goodwill_account", "disposal_gain_loss_account", "disposal_proceeds_account",
+                        "retained_interest_account"]
+    for none in (0, None, "", "0"):
+        assert "retained_interest_account" not in M.required_accounts(
+            IFRS_PARTIAL, {"kind": "disposal", "retained_pct": none})
+    assert "retained_interest_account" not in M.required_accounts(IFRS_PARTIAL, deal())
+
+
+def test_a_blank_retained_interest_account_is_reported_by_label():
+    required = M.required_accounts(IFRS_PARTIAL, {"kind": "disposal", "retained_pct": 30})
+    problems = M.account_problems(dict(ALL_ACCOUNTS), required, lambda a: True)
+    assert len(problems) == 1 and "Retained Interest Account" in problems[0]
+    assert M.account_problems(dict(ALL_ACCOUNTS, retained_interest_account="ZZ-9"), required,
+                              lambda a: True) == []
 
 
 def test_required_accounts_keep_the_declared_order():

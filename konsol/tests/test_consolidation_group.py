@@ -32,11 +32,12 @@ NEW_COLUMNS = (
     "nci_measurement", "accounting_framework", "framework_note", "goodwill_treatment",
     "goodwill_amortisation_years", "acquisition_costs_treatment", "measurement_period",
     "bargain_purchase",
-) + tuple(f for f in P.ACCOUNT_FIELDS if f != "exit_gain_loss_account") + (
+) + tuple(f for f in P.ACCOUNT_FIELDS if f not in ("exit_gain_loss_account", "retained_interest_account")) + (
     # konsolidat#171: added after the accounts, where _ADDED_COLUMNS puts it on
     # an existing table, so a fresh table and an upgraded one have the same
     # column order. konsolidat#335 then appends exit_gain_loss_account, and
-    # konsol#552 budget_exit_treatment last.
+    # konsol#552 budget_exit_treatment last. retained_interest_account (konsolidat#310, S3)
+    # has no warehouse column yet: S1 adds it, and this tuple then ends with it.
     "partial_period_treatment", "exit_gain_loss_account", "budget_exit_treatment",
 )
 
@@ -585,6 +586,18 @@ def test_exit_gain_loss_account_is_declared_optional_and_the_second_to_last_ware
     assert f["description"] == (
         "Posts the gain or loss when an Ownership Period ends without a Business "
         "Disposal (konsolidat#335). May be the same account as the disposal gain/loss account.")
+
+
+def test_retained_interest_account_is_a_declared_optional_root_account_with_no_warehouse_column_yet():
+    """konsolidat#310 S3: where a stake kept after a Business Disposal is carried. Optional on
+    the form (required per deal by required_accounts); its warehouse column is S1."""
+    assert P.ACCOUNT_FIELDS[-1] == "retained_interest_account"
+    f = _fields()["retained_interest_account"]
+    assert f["fieldtype"] == "Link" and f["options"] == "Main Account" and not f.get("reqd")
+    assert f["label"] == "Retained Interest Account" == P.LABELS["retained_interest_account"]
+    assert f["depends_on"] == ROOT_ONLY
+    names = [x["fieldname"] for x in _meta()["fields"]]
+    assert names.index("retained_interest_account") == names.index("exit_gain_loss_account") + 1
 
 
 def test_budget_exit_treatment_is_declared_after_partial_period_without_default():
