@@ -164,7 +164,8 @@ def test_blank_scenario_id_on_allocated_pnl_is_refused_before_any_query():
     assert "'allocated_pnl'" in err and "scenarioId" in err, err
 
 
-def test_only_allocated_pnl_among_the_shipped_datasets_needs_a_named_scenario():
+def test_only_the_two_allocated_pnl_datasets_among_the_shipped_ones_need_a_named_scenario():
+    # konsol#269 final stage: the group view keeps one row set per scenario too
     rows = _shipped("dataset.json")
     api, _, restore = _api(_fact_from_row(rows[0]))
     try:
@@ -172,7 +173,7 @@ def test_only_allocated_pnl_among_the_shipped_datasets_needs_a_named_scenario():
                          if api._scenario_needed_error(_fact_from_row(r), r["default_measure"]))
     finally:
         restore()
-    assert needing == ["allocated_pnl"], needing
+    assert needing == ["allocated_group_pnl", "allocated_pnl"], needing
 
 
 def test_a_site_dataset_over_the_view_under_another_name_is_refused_too():
