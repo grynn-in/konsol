@@ -795,3 +795,22 @@ _ACTUALS_PAYLOAD_BEFORE_K5 = {
 def test_actuals_payload_is_byte_identical_to_before_k5():
     result = M.statement(_s_rows(), _s_accounts(), _S_CALENDAR, _S_KEY, _s_declared(), minor_unit=2)
     assert result == _ACTUALS_PAYLOAD_BEFORE_K5
+
+
+# --- konsol#654: every row on account 'CTA' is the CTA line ---------------
+
+def test_ownership_exit_on_cta_nets_the_cta_layer_not_in_chart():
+    rows = [_row("CTA", -5.07, adjustment_type="cta"),
+            _row("CTA", 5.07, adjustment_type="ownership_exit")]
+    out = M.heading_amounts(rows, _s_accounts(), {_KEY}, minor_unit=2)
+    assert out["not_in_chart"] == {}
+    assert out["cta"] == 0.0
+
+
+def test_other_adjustment_types_on_cta_are_the_cta_line_too():
+    for adjustment_type in ("nci_attribution", "disposal"):
+        rows = [_row("CTA", -5.0, adjustment_type="cta"),
+                _row("CTA", 2.0, adjustment_type=adjustment_type)]
+        out = M.heading_amounts(rows, _s_accounts(), {_KEY}, minor_unit=2)
+        assert out["not_in_chart"] == {}, adjustment_type
+        assert out["cta"] == -3.0, adjustment_type

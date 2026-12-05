@@ -573,3 +573,28 @@ def test_with_rates_leaves_non_entity_rows_and_the_scope_aggregate_alone():
     out = M.with_rates(scoped, _RATES, CYCLE)
     outside = next(r for r in out["rows"] if r["entity"] is None)
     assert "rates" not in outside and outside["source"] is None
+
+
+# --- konsol#654: an ownership_exit row on CTA drills under the CTA heading --
+
+def test_ownership_exit_on_cta_drills_as_its_own_keyed_row_and_totals_match():
+    rows = _heading3_rows() + [_row("CTA", 8.0, "ownership_exit", "ZZA")]
+    line = _statement_line(rows, "3")
+    result = M.drill(rows, [], _accounts(), "3", _KEYS, _declared(), None, line, minor_unit=2)
+    exit_rows = _by_layer(result, "ownership_exit")
+    assert len(exit_rows) == 1
+    assert exit_rows[0]["label"] == "Ownership exit"
+    assert exit_rows[0]["entity"] is None
+    assert exit_rows[0]["amount"] == -8.0     # Credit side flips the sign
+    assert result["total"] == line["current"]
+    # Another heading never shows it.
+    line1 = _statement_line(rows, "1")
+    result1 = M.drill(rows, [], _accounts(), "1", _KEYS, _declared(), None, line1, minor_unit=2)
+    assert _by_layer(result1, "ownership_exit") == []
+
+
+def test_ownership_exit_on_a_chart_account_carries_the_layer_key():
+    rows = [_row("4100", -200.0, "ownership_exit", "ZZA")]
+    line = _statement_line(rows, "4")
+    result = M.drill(rows, [], _accounts(), "4", _KEYS, _declared(), None, line, minor_unit=2)
+    assert [r["layer"] for r in result["rows"]] == ["ownership_exit"]
