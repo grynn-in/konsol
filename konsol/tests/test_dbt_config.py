@@ -268,3 +268,21 @@ def test_the_skip_is_printed_where_migrate_shows_it(tmp_path, capsys):
     assert m.regenerate_model_domains() == ["gold_gone"]
     out = capsys.readouterr().out
     assert "gold_gone" in out and "Build Model" in out, out
+
+
+def test_the_skip_is_printed_once_per_request(tmp_path, capsys):
+    """Fixture import re-saves every Build Model row and each on_update calls
+    regenerate: one migrate printed the same line 67 times (live test r2,
+    5 Dec 2026). Once per request (frappe.flags), still returned every time."""
+    import types as _t
+    m = _load()
+    path = _project(tmp_path, ["gold/gold_a.sql"])
+    (tmp_path / "dbt_project.yml").write_text(
+        "models:\n" + m.MANAGED_DOMAINS_BEGIN + "\n" + m.MANAGED_DOMAINS_END + "\n")
+    m._get_dbt_project_path = lambda: path
+    m._build_model_domain_mapping = lambda: {"gold_a": "consolidation", "gold_gone": "allocation"}
+    m.frappe = _t.SimpleNamespace(flags=_t.SimpleNamespace(),
+                                  logger=lambda: _t.SimpleNamespace(warning=lambda *a, **k: None))
+    for _ in range(3):
+        assert m.regenerate_model_domains() == ["gold_gone"]
+    assert capsys.readouterr().out.count("gold_gone") == 1
