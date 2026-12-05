@@ -506,7 +506,7 @@ Check that Budget Sheet/Line hold 0 rows. Otherwise the migrate stops and names 
 - **Deployed (Deepak Pai, "Both stacks, demo first"):** konsol main through #465 plus konsolidat main 10ad6b4 on the main example site (deploy.sh) and the aquila-bike example's live site (migrate).
   - dbt PASS=331 WARN=1 on both. Aquila-bike matches expected.json (1,512 cells, 0 diffs).
   - Cube removed.
-- **Upgrade gotcha (konsol#470):** a release that adds a module needs `bench clear-cache` **before** `bench migrate`, or the new module's sidebar and workspace are not imported. demo needed a second migrate.
+- **Upgrade gotcha (konsol#470), resolved upstream:** a release that adds a module needed `bench clear-cache` **before** `bench migrate`, or the new module's doctypes, sidebar and workspace were not imported (demo needed a second migrate). Frappe >= 16.60.0 rebuilds the map at migrate start (frappe/frappe#44902); konsol's floor is now 16.60.0 and a temporary `before_migrate` guard refuses the migrate on an older Frappe, naming the module and the fix (Deepak Pai, 27 Nov 2026: options A + D).
 - **Open, for Deepak Pai:**
   - konsol#466: review of the approval and status patterns (Workflow vs Actions menu vs submit vs lifecycle; seven items).
   - Restyle the plain Planning, Structure and Data home pages and the Handbook block? (asked, not answered)
