@@ -578,7 +578,7 @@ def test_exit_gain_loss_account_is_declared_optional_and_the_second_to_last_ware
     assert NEW_COLUMNS[-2] == "exit_gain_loss_account"
     assert _ddl_columns("epm_gold.consolidation_groups")[-2] == "exit_gain_loss_account"
     assert _source().count('"exit_gain_loss_account": "exit_gain_loss_account"') == 1
-    assert P.ACCOUNT_FIELDS[-1] == "exit_gain_loss_account"
+    assert P.ACCOUNT_FIELDS[-2] == "exit_gain_loss_account"  # retained_interest_account follows (S3)
     assert P.LABELS["exit_gain_loss_account"] == "Exit Gain/Loss Account"
     f = _fields()["exit_gain_loss_account"]
     assert f["fieldtype"] == "Link" and f["options"] == "Main Account" and not f.get("reqd")

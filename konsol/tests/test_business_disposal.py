@@ -424,7 +424,7 @@ def test_the_share_must_equal_the_groups_current_holding():
     assert any("no Ownership Period" in s and "ZZE" in s and "2025-12-31" in s for s in found), found
     for bad in (0, -1, 101, None, ""):
         found = m.problems(dict(HEADER, share_disposed_pct=bad), CASH_9000, ROOT_IFRS, _facts(current_holding_pct=bad))
-        assert any("Share Disposed must be above 0 and at most 100" in s for s in found), (bad, found)
+        assert any("Share Sold must be above 0 and at most 100" in s for s in found), (bad, found)
 
 
 def test_the_policy_and_the_disposal_accounts_are_checked():
