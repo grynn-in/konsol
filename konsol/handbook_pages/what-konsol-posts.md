@@ -28,6 +28,8 @@ An approved Consolidation Journal that names a reversal period gets one `auto_re
 
 Goodwill amortisation posts nothing when the policy is Impairment only.
 
+The budget has the same layer. When the root's Budget Exit Treatment is Follow ownership, the consolidated budget gets an **Ownership exit** layer. An entity that leaves the group inside a budget year is derecognised in its exit period. The layer reverses the entity's budgeted balance-sheet balances, its unbalanced plug, its CTA and its NCI. The offset goes to the Exit Gain/Loss Account, or to the Disposal Gain/Loss Account when a full Business Disposal ended the link. See Budget vs actual.
+
 The journal close covers every layer except `entity` (each entity's own year-end close) and `ic_elimination` (which reverses its own P&L legs). It posts only when the chart flags exactly one retained-earnings account.
 
 ## Posted by you
