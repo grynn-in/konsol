@@ -271,7 +271,7 @@ NOT_RUN_YET = ("The allocation build has not run for this run yet: its lines app
 
 
 def execute(filters=None):
-    frappe.only_for(("EPM Admin", "EPM Analyst", "EPM User", "System Manager"))
+    frappe.only_for(("EPM Admin", "EPM Analyst", "EPM User", "Entity Accountant", "System Manager"))
     filters = frappe._dict(filters or {})
     view = filters.get("view") or BY_DEPARTMENT
     if view not in VIEWS:

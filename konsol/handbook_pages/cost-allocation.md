@@ -127,7 +127,7 @@ The total is conserved to the cent. Allocation never creates or loses cost.
 
 ## Reading the result
 
-**View Result** on an approved run opens the **Cost Allocation Result** report with the run set (also under **Planning → Allocation**). It shows the lines the warehouse built for that run, in entity currency, in four views:
+**View Result** on an approved run opens the **Cost Allocation Result** report with the run set (also under **Planning → Allocation**). Every EPM role can open it, and so can an Entity Accountant, who sees the runs of their own entities only. It shows the lines the warehouse built for that run, in entity currency, in four views:
 
 - **By Department**: for each department, Booked (the run's accounts in the trial balance today), Sent, Received and After = Booked + Sent + Received, with a Total row. For the worked example: IT Booked 1,000, Sent −1,000, After 0; HR Booked 400, Sent −600, Received 200, After 0; Sales Received 875; Ops Received 525; Total Booked 1,400 and Total After 1,400. The total's After equals its Booked: the report shows that the cost was conserved rather than assuming it.
 - **By Account**: the same per department and account. With Declared Allocation Account 6999, IT and HR show Sent on 6000, and Sales and Ops show Received on 6999.

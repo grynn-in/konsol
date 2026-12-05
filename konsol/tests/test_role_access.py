@@ -123,6 +123,12 @@ MATRIX = {
     # konsol.close.close_event writes it, and nobody deletes it (#305-W2-6)
     "Close Event": {"EPM Admin": "r", "EPM Analyst": "r", "EPM User": "r", "Entity Accountant": "",
                     "System Manager": "r"},
+    # konsol#269 (Deepak Pai, 5 Dec 2026): the Entity Accountant reads the runs
+    # of its own entities, so it can open the Cost Allocation Result report on
+    # them; the scope is a query condition and has_permission hook on `entity`
+    # (test_cost_allocation_run_entity_scope.py), not data_area_id
+    "Cost Allocation Run": {"EPM Admin": "rwsx", "EPM Analyst": "rwcda", "EPM User": "r",
+                            "Entity Accountant": "r"},
 }
 
 

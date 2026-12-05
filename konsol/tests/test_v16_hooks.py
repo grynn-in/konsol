@@ -17,6 +17,7 @@ HOOKS = {
     "konsol.entity_permissions.has_entity_permission",
     "konsol.entity_permissions.has_entity_doc_permission",
     "konsol.entity_permissions.has_close_event_permission",
+    "konsol.entity_permissions.has_cost_allocation_run_permission",
     "konsol.tb_bulk.has_upload_permission",
     "konsol.budget_bulk.has_upload_permission",
     "konsol.handbook.has_guide_page_permission",
@@ -53,7 +54,7 @@ def _entity_env(allowed):
     return _load_functions(
         "entity_permissions.py",
         ["may_see_entity", "has_entity_permission", "has_entity_doc_permission",
-         "has_close_event_permission"],
+         "has_close_event_permission", "has_cost_allocation_run_permission"],
         env,
     )
 
@@ -61,7 +62,8 @@ def _entity_env(allowed):
 def test_entity_hooks_return_exact_bools():
     doc = types.SimpleNamespace(data_area_id="ZZA", name="ZZA", entity="ZZA")
     blank = types.SimpleNamespace(data_area_id=None, name=None, entity=None)
-    hooks = ["has_entity_permission", "has_entity_doc_permission", "has_close_event_permission"]
+    hooks = ["has_entity_permission", "has_entity_doc_permission", "has_close_event_permission",
+             "has_cost_allocation_run_permission"]
     cases = [
         (None, doc, True),          # unrestricted user
         ({"ZZA"}, doc, True),       # entity in scope
