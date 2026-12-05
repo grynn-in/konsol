@@ -756,6 +756,9 @@ KONSOLIDAT_ALLOCATION_LINES = [
     "        +tags: ['gold', 'domain:allocation']",
     "      gold_cost_allocation_frozen:",
     "        +tags: ['gold', 'domain:allocation']",
+    # konsol#269 option E, stage B: each department's P&L after allocation
+    "      gold_cost_allocation_pnl:",
+    "        +tags: ['gold', 'domain:allocation']",
 ]
 
 
