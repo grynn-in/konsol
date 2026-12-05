@@ -43,6 +43,12 @@ class _Doc(dict):
     def reload(self):
         pass
 
+    def set(self, k, v):
+        self[k] = v
+
+    def append(self, field, row):
+        self.setdefault(field, []).append(row)
+
 
 def _job(approved_runs, extra_lines=()):
     ev = {"argv": [], "counts": [], "emitted": [], "checkpoints": []}

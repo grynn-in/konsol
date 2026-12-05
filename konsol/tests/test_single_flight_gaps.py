@@ -38,6 +38,12 @@ class _Row(dict):
     def __setattr__(self, key, value):
         self[key] = value
 
+    def set(self, key, value):
+        self[key] = value
+
+    def append(self, field, row):
+        self.setdefault(field, []).append(row)
+
 
 class _Site:
     """Pipeline Runs and Assertion Runs by name, behind a stub frappe."""
