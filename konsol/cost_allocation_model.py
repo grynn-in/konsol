@@ -190,6 +190,41 @@ def assert_valid(rs):
         raise CostAllocationError(errs)
 
 
+#: konsol#755: why an intercompany account may not carry allocated cost. The
+#: flag is Main Account.allow_ic, the one the intercompany partner rule reads.
+INTERCOMPANY_ELIMINATED = (
+    "Consolidation eliminates intercompany balances, so cost moved on one would be "
+    "counted twice at group level, or show a cost the group does not have.")
+
+
+def intercompany_account_errors(pool, allocation_account=None):
+    """Messages for every intercompany account a rule set, or a run's snapshot
+    of one, would move cost on; [] when there is none (konsol#755).
+
+    ``pool``: {declared Cost Pool Account: [intercompany accounts it covers]},
+    in declaration order; a leaf that is itself intercompany names itself. A
+    heading never declares allow_ic (group_chart_model refuses it), so a group
+    entry lists the leaves under it. ``allocation_account``: the Allocation
+    Account when it is intercompany, else None. Drivers are not here: an
+    Account Set driver reads its accounts as a statistic, nothing is posted on them.
+    """
+    errs = []
+    for declared, found in pool.items():
+        found = list(found)
+        if declared in found:
+            errs.append("Cost pool account %s is an intercompany account (Allow Intercompany). %s "
+                        "Remove it from Cost Pool Accounts." % (declared, INTERCOMPANY_ELIMINATED))
+        elif found:
+            errs.append("Cost pool account %s includes intercompany account%s %s (Allow Intercompany). "
+                        "%s Name the accounts under %s that are not intercompany instead."
+                        % (declared, "s" if len(found) > 1 else "", ", ".join(found),
+                           INTERCOMPANY_ELIMINATED, declared))
+    if allocation_account:
+        errs.append("Allocation Account %s is an intercompany account (Allow Intercompany). %s "
+                    "Choose an account that is not intercompany." % (allocation_account, INTERCOMPANY_ELIMINATED))
+    return errs
+
+
 def build_steps(rules, receivers):
     """Join rules and receivers into Steps ordered by step number.
 

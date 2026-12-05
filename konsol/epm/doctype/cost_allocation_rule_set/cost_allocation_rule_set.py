@@ -8,6 +8,12 @@ each rule has a basis. Share of Pool splits the sender's whole pool; Declared
 Rate charges a rate per driver unit, held on the Rates table by step in dated
 windows that may not overlap. A Declared Rate step needs Declared Allocation
 Account mode, because the charge is credited to the sender on that account.
+
+konsol#755: a Cost Pool Account (or an account under a pool heading) and the
+Allocation Account may not be intercompany (Main Account.allow_ic): consolidation
+eliminates those balances, so the group view would count the allocated cost
+twice. Checked on an Active save; the run re-checks at its approval. An Account
+Set driver is not checked: nothing is posted on its accounts.
 """
 from fractions import Fraction
 
@@ -41,6 +47,28 @@ def _driver_dimensions(drivers):
     return {r["name"]: r["dimension"] for r in rows}
 
 
+def _intercompany_under(accounts):
+    """{declared account: [intercompany accounts it covers]} for the named Main
+    Accounts that declare allow_ic, or have an account under them that does
+    (nested set lft/rgt). A leaf with allow_ic names itself; a heading answers
+    the allow_ic leaves under it in tree order; a clean account is left out,
+    and so is an unknown one (the Link check refuses that) (konsol#755)."""
+    out = {}
+    for acc in accounts:
+        row = frappe.db.get_value("Main Account", acc, ["lft", "rgt", "allow_ic"], as_dict=True)
+        if not row:
+            continue
+        if row.allow_ic:
+            out[acc] = [acc]
+            continue
+        found = frappe.get_all("Main Account",
+                               filters={"allow_ic": 1, "lft": [">=", row.lft], "rgt": ["<=", row.rgt]},
+                               pluck="name", order_by="lft")
+        if found:
+            out[acc] = found
+    return out
+
+
 def _rows(table):
     return [r.as_dict() if hasattr(r, "as_dict") else dict(r.__dict__) for r in table or []]
 
@@ -50,8 +78,34 @@ class CostAllocationRuleSet(Document):
         errors = self._dimension_errors()
         if not errors:
             errors = self._model_errors()
+        errors += self._intercompany_errors()
         if errors:
             frappe.throw("<br>".join(errors))
+
+    def _intercompany_errors(self):
+        """konsol#755: a Cost Pool Account (or an account under a pool heading)
+        and the Allocation Account may not be intercompany. Consolidation
+        eliminates those balances, so allocated cost on one would be counted
+        twice in the group view, or show a cost the group does not have. One
+        chart read for the pool and the allocation account together; the
+        Account Set drivers are not checked (their accounts are a statistic,
+        nothing is posted on them).
+
+        Active saves only (review m1 on konsol#756): a run needs an Active rule
+        set, so that is where the group view is at stake. A Draft or Inactive
+        save is allowed, so a rule set from before this rule can be edited and
+        retired; activating it is refused until the account is changed."""
+        if getattr(self, "status", None) != "Active":
+            return []
+        pool = [r["main_account"] for r in _rows(getattr(self, "accounts", None)) if r.get("main_account")]
+        allocation = getattr(self, "allocation_account", None) or None
+        asked = list(dict.fromkeys(pool + ([allocation] if allocation else [])))
+        if not asked:
+            return []
+        ic = _intercompany_under(asked)
+        return model.intercompany_account_errors(
+            {a: ic[a] for a in pool if a in ic},
+            allocation if allocation in ic else None)
 
     def _dimension_errors(self):
         status, in_budget = _dimension_state(self.allocation_dimension)
