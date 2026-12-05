@@ -500,3 +500,14 @@ def test_epm_batch_queries_the_filled_measure():
     result = _stub_modules(api.epm_batch)
     assert not (result.get("errors") or [None])[0], result
     assert seen[0]["measure"] == "driver_value"
+
+
+def test_a_hierarchy_read_of_a_renamed_measure_names_the_new_one():
+    """konsolidat#302: the flat reads refuse ytd_net_amount by naming
+    cumulative_balance; a hierarchy read gave the generic error (live test,
+    5 Dec 2026). The same sentence on both paths."""
+    api, _ = _registry_api({"actuals"})
+    measure, err = _hierarchy_measure(api, "actuals", "ytd_net_amount")
+    assert measure == ""
+    assert err == ("Measure 'ytd_net_amount' was renamed 'cumulative_balance'. "
+                   "Name 'cumulative_balance' in the formula; there is no alias."), err
