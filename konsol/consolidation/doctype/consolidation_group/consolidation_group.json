@@ -87,6 +87,13 @@
    "description": "The largest intercompany difference, at 100% in reporting currency, that is within tolerance; above it a pair is over tolerance. It judges a booking difference (both sides in one functional currency) and a balance-sheet pair across currencies (both sides at the closing rate, konsol#305-W3-5). A P&L pair across currencies is an fx difference and is never judged. No default: 0 is undeclared and shows as a setup gap (konsol#305-W3-6); for an exact match declare a tiny positive amount such as 0.01."
   },
   {
+   "fieldname": "materiality_floor",
+   "fieldtype": "Float",
+   "label": "Materiality Floor",
+   "depends_on": "eval:!doc.data_area_id",
+   "description": "The amount, in reporting currency, below which the consolidation treats a posting, an intercompany difference or a tie-out gap as zero (konsolidat#209; decided by Deepak Pai, 18 Sep and 27 Nov 2026). Leave blank to use half the smallest unit of the reporting currency, read from ISO Currency: half a cent for a two-decimal currency, half a unit for a zero-decimal one, half a thousandth for a three-decimal one. A declared amount replaces that default for this group only; it is not the intercompany tolerance above, which judges a whole difference. The warehouse records what applied to each group in gold_materiality_floor. Carried by the group's node without an entity, like the reporting currency."
+  },
+  {
    "fieldname": "tab_policy",
    "fieldtype": "Tab Break",
    "label": "Consolidation Policy",
