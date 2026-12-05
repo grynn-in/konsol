@@ -68,6 +68,8 @@ ACCOUNT_FIELDS = (
     "acquisition_costs_account",
     # konsolidat#335: last, matching the warehouse column order.
     "exit_gain_loss_account",
+    # konsolidat#310: last. Its warehouse column is a later task (S1).
+    "retained_interest_account",
 )
 
 LABELS = {
@@ -93,6 +95,7 @@ LABELS = {
     "goodwill_amortisation_expense_account": "Goodwill Amortisation Expense Account (P&L)",
     "acquisition_costs_account": "Acquisition Costs Account (P&L)",
     "exit_gain_loss_account": "Exit Gain/Loss Account",
+    "retained_interest_account": "Retained Interest Account",
 }
 
 #: Select fields and their allowed options. The two conditional fields
@@ -223,7 +226,7 @@ def required_accounts(policy, deal):
     """The declared-account fieldnames a deal needs, in ACCOUNT_FIELDS order.
 
     ``policy`` is the group root (dict or document); ``deal`` is a dict with
-    ``kind`` ("acquisition" unless "disposal" or "exit"), ``share_pct``, ``goodwill``
+    ``kind`` ("acquisition" unless "disposal" or "exit"), ``share_pct``, ``retained_pct`` (a disposal), ``goodwill``
     (negative for a bargain purchase) and ``has_costs``.
     """
     kind = _text(_get(deal, "kind")).lower()
@@ -233,6 +236,10 @@ def required_accounts(policy, deal):
         needed = {"exit_gain_loss_account"}
     elif kind == "disposal":
         needed = {"goodwill_account", "disposal_gain_loss_account", "disposal_proceeds_account"}
+        retained = _get(deal, "retained_pct")
+        if retained not in (None, "") and float(retained) > 0:
+            # konsolidat#310: the stake kept is carried on a declared account
+            needed.add("retained_interest_account")
     else:
         needed = {"goodwill_account", "fair_value_adjustment_account", "investment_account"}
         share = _get(deal, "share_pct")

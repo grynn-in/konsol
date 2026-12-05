@@ -82,6 +82,7 @@ _USES = (
     ("Business Combination Cost", "currency",
      {"docstatus": 1, "parenttype": "Business Combination"}, "Business Combination"),
     ("Business Disposal", "proceeds_currency", _SUBMITTED, "Business Disposal"),
+    ("Business Disposal", "retained_interest_currency", _SUBMITTED, "Business Disposal"),
     ("Business Disposal Proceeds", "currency",
      {"docstatus": 1, "parenttype": "Business Disposal"}, "Business Disposal"),
 )

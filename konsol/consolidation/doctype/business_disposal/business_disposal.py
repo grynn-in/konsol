@@ -133,11 +133,13 @@ class BusinessDisposal(Document):
                 f"approve a Statutory Rate Sheet with a Closing rate to {root.get('reporting_currency')} for it."
             )
         self.total_proceeds = float(result["total_proceeds"])
+        self.retained_interest_fair_value_group = float(result["retained_interest_fair_value_group"])
 
         holding = self._holding()
         facts = {
             "current_holding_pct": holding["ownership_pct"] if holding else None,
             "totals": result,
+            "disposal_period_end": period["end_date"],
             "is_published_leaf": self._is_published_leaf,
         }
         found = problems(self, self._lines(), root, facts)
@@ -153,7 +155,8 @@ class BusinessDisposal(Document):
         assert_open(period["fiscal_year"], period["fiscal_period"],
                     action="approve a business disposal")
         root = self._root()
-        found = account_problems(root, required_accounts(root, _DEAL), self._is_published_leaf)
+        deal = dict(_DEAL, retained_pct=self.get("retained_interest_pct"))
+        found = account_problems(root, required_accounts(root, deal), self._is_published_leaf)
         if found:
             frappe.throw("<br>".join(found))
 
@@ -193,7 +196,7 @@ class BusinessDisposal(Document):
         A Regular period wins over an Opening/Closing/Adjustment period that
         shares the date. No period → refused."""
         rows = frappe.db.sql(
-            "SELECT y.fiscal_year, p.fiscal_period, p.period_code, p.period_type "
+            "SELECT y.fiscal_year, p.fiscal_period, p.period_code, p.period_type, p.end_date "
             "FROM `tabEPM Fiscal Year Period` p "
             "JOIN `tabEPM Fiscal Year` y ON y.name = p.parent "
             "WHERE p.parentfield = 'periods' AND p.start_date <= %(d)s AND p.end_date >= %(d)s "
@@ -212,6 +215,7 @@ class BusinessDisposal(Document):
             "fiscal_year": int(row["fiscal_year"]),
             "fiscal_period": int(row["fiscal_period"]),
             "period_code": row["period_code"],
+            "end_date": row["end_date"],
         }
 
     def _root(self):
