@@ -102,10 +102,22 @@ def test_controller_no_on_update():
 def test_schema_apply_has_fact_generation():
     content = _read(os.path.join(APP_DIR, "schema_apply.py"))
     assert "_apply_fact_tables" in content
-    assert "_upsert_dbt_source" in content
     assert "facts_created" in content
-    assert "sources_written" in content
     assert "CREATE TABLE IF NOT EXISTS" in content
+
+
+def test_schema_apply_writes_no_dbt_source_file():
+    """konsol#167, option A (decided by Deepak Pai, 27 Nov 2026): konsol does
+    not rewrite tracked files of the dbt project. `_upsert_dbt_source`
+    yaml.dump'd the whole `_staging__sources.yml` (every comment lost) to add a
+    source entry no shipped model reads: all 30 `source('epm_staging', ...)`
+    names in konsolidat are static product tables and konsol ships no Dataset
+    with generates_source = 1. The CREATE TABLE stays; the file write goes."""
+    content = _read(os.path.join(APP_DIR, "schema_apply.py"))
+    assert "_upsert_dbt_source" not in content
+    assert "_staging__sources" not in content
+    assert "sources_written" not in content
+    assert "yaml" not in content, "schema_apply must not touch YAML at all"
 
 
 # --- Fixture integrity (guards validation-vs-fixtures consistency) ---
