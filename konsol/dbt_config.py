@@ -433,32 +433,37 @@ def regenerate_model_domains():
 
     mapping, skipped = split_known_models(_build_model_domain_mapping(), path)
     if skipped:
-        frappe.logger().warning(
-            "model domains: no tag written for Build Model(s) the dbt project "
-            f"does not have: {', '.join(skipped)}"
+        # Printed, not logged: frappe.logger() drops .warning unless DEV_SERVER
+        # (live test, 5 Dec 2026). Migrate shows stdout, as for konsol's other
+        # migrate messages; the return value lets a caller report it too.
+        print(
+            "konsol: model domains: no tag written for Build Model(s) the dbt "
+            f"project does not have: {', '.join(skipped)}. Delete the Build Model "
+            "row if the model was removed."
         )
     if not mapping:
-        return
+        return skipped
 
     try:
         rendered = render_model_domains(mapping)
     except UnsafeDomainMapping as e:
         # Refuse the whole write rather than tag some models and not others —
         # same contract as a missing marker region.
-        frappe.logger().warning(f"model domains NOT written: {e}")
-        return
+        print(f"konsol: model domains NOT written: {e}")
+        return skipped
 
     updated = splice_managed_block(
         text, rendered,
         begin=MANAGED_DOMAINS_BEGIN, end=MANAGED_DOMAINS_END,
     )
     if updated is None:
-        frappe.logger().warning(
-            "dbt_project.yml has no konsol-managed model-domain markers — "
+        print(
+            "konsol: dbt_project.yml has no konsol-managed model-domain markers — "
             "domains NOT written. Add the BEGIN/END markers around the gold "
             "per-model entries to opt in."
         )
-        return
+        return skipped
     if updated != text:
         with open(path, "w") as f:
             f.write(updated)
+    return skipped
