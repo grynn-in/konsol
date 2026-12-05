@@ -74,6 +74,7 @@ _LAYER_KEY_BY_LABEL = {
     "Intercompany eliminations": "ic_elimination",
     "Top-side journals": "topside",
     "Equity method": "equity_method",
+    "Ownership exit": "ownership_exit",
     "Acquisitions and disposals": "acquisitions_and_disposals",
 }
 
@@ -194,6 +195,18 @@ def drill(rows, journals, accounts, heading, keys, declared, allowed, statement_
             if heading != cta_heading:
                 continue
             cta_amount += amount
+            continue
+
+        if code == statement_model.CTA_ACCOUNT:
+            # konsol#654: a journal row on the literal 'CTA' account (exit,
+            # NCI, disposal) is part of the CTA line: its own layer row under
+            # the CTA heading, so the drill still adds up to the statement.
+            if heading != cta_heading:
+                continue
+            slot = _LAYER_LABELS.get(adjustment_type, adjustment_type)
+            bucket = other_buckets.setdefault(
+                slot, {"amount": Decimal("0"), "accounts": {}})
+            bucket["amount"] += amount
             continue
 
         leaf = accounts.get(code)
