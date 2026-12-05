@@ -75,6 +75,7 @@ _LAYER_KEY_BY_LABEL = {
     "Top-side journals": "topside",
     "Equity method": "equity_method",
     "Ownership exit": "ownership_exit",
+    "Non-controlling interests": "nci_attribution",
     "Acquisitions and disposals": "acquisitions_and_disposals",
 }
 
