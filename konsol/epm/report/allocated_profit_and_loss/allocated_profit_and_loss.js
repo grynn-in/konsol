@@ -1,8 +1,8 @@
-// Allocated P&L (konsol#269 option E, stage B): each department's profit and
+// Allocated Profit and Loss (konsol#269 option E, stage B): each department's profit and
 // loss after allocation, in entity currency. A tree: member, its accounts,
 // and a "Profit after allocation" line per member (profit positive, konsol#562).
 // Read-only. Frappe v16 runs report JS as an IIFE: assign the report explicitly.
-frappe.query_reports["Allocated P&L"] = {
+frappe.query_reports["Allocated Profit and Loss"] = {
 	filters: [
 		{
 			fieldname: "entity",

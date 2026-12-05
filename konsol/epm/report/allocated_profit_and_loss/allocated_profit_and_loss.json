@@ -6,11 +6,11 @@
  "is_standard": "Yes",
  "modified": "2026-12-05 09:00:00.000000",
  "module": "EPM",
- "name": "Allocated P&L",
+ "name": "Allocated Profit and Loss",
  "owner": "Administrator",
  "prepared_report": 0,
  "ref_doctype": "Scenario",
- "report_name": "Allocated P&L",
+ "report_name": "Allocated Profit and Loss",
  "report_type": "Script Report",
  "roles": [
   {

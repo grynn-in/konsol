@@ -1,4 +1,4 @@
-"""Allocated P&L: each department's profit and loss after allocation
+"""Allocated Profit and Loss: each department's profit and loss after allocation
 (konsol#269 option E, stage B; Deepak Pai, 2 Dec 2026).
 
 The numbers are the warehouse's: konsolidat's ``gold_cost_allocation_pnl``
@@ -58,7 +58,7 @@ BALANCE_SHEET = "Balance Sheet"
 
 REQUIRED = ("entity", "scenario", "fiscal_year", "fiscal_period")
 
-NOT_BUILT = ("The allocated P&L model has not been built yet: run the warehouse build, then "
+NOT_BUILT = ("The allocated profit and loss model has not been built yet: run the warehouse build, then "
              "open this report again.")
 
 #: booked, allocated and after are Decimal(38,16): FORMAT JSON writes a
@@ -217,7 +217,7 @@ def _read(sql, params):
     except Exception as e:  # noqa: BLE001 — a failure is never "no rows"
         if ch_read.not_built(e):
             raise _NotBuilt() from e
-        frappe.throw("The allocated P&L could not be read from the warehouse: %s" % e)
+        frappe.throw("The allocated profit and loss could not be read from the warehouse: %s" % e)
 
 
 def _dimension_label(dimension):
@@ -249,7 +249,7 @@ def execute(filters=None):
         return columns("Member"), [], "Choose Entity, Scenario, Fiscal Year and Fiscal Period."
     allowed = allowed_entity_codes()
     if allowed is not None and not allowed:
-        return columns("Member"), [], ("No entity is assigned to you, so there is no allocated P&L to "
+        return columns("Member"), [], ("No entity is assigned to you, so there is no allocated profit and loss to "
                                        "show. Ask an EPM Admin to assign your entities.")
     if allowed is not None and filters.entity not in allowed:
         frappe.throw("You may not see the entity in the Entity filter. Choose one of your entities.",
@@ -331,7 +331,7 @@ def _messages(filters, dimension_label, total, total_profit, runs, currencies, b
         parts.append("The slice carries more than one currency (%s): the sums mix them." % currency)
     parts.append("Amounts in %s, debit-positive like the trial balance; %s is -(sum of After) over the "
                  "profit-and-loss accounts, so profit reads positive: %s after allocation, %s before."
-                 % (currency, PROFIT, _money(total_profit["after"]), _money(total_profit["booked"])))
+                 % (currency, PROFIT, _money(-total_profit["after"]), _money(-total_profit["booked"])))
     if filters.year_to_date:
         parts.append("Year to Date: periods 1 to %s summed." % period)
     if without_run and not set(without_run) >= set(in_range):

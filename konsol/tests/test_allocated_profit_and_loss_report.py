@@ -1,4 +1,4 @@
-"""Allocated P&L: each department's profit and loss after allocation
+"""Allocated Profit and Loss: each department's profit and loss after allocation
 (konsol#269 option E, stage B; Deepak Pai, 2 Dec 2026).
 
 The numbers are the warehouse's: konsolidat's ``gold_cost_allocation_pnl``
@@ -37,16 +37,16 @@ import types
 from decimal import Decimal
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-REPORT_DIR = os.path.join(APP_DIR, "epm", "report", "allocated_pnl")
-REPORT_PY = os.path.join(REPORT_DIR, "allocated_pnl.py")
-REPORT_JSON = os.path.join(REPORT_DIR, "allocated_pnl.json")
-REPORT_JS = os.path.join(REPORT_DIR, "allocated_pnl.js")
+REPORT_DIR = os.path.join(APP_DIR, "epm", "report", "allocated_profit_and_loss")
+REPORT_PY = os.path.join(REPORT_DIR, "allocated_profit_and_loss.py")
+REPORT_JSON = os.path.join(REPORT_DIR, "allocated_profit_and_loss.json")
+REPORT_JS = os.path.join(REPORT_DIR, "allocated_profit_and_loss.js")
 SIDEBAR = os.path.join(APP_DIR, "epm", "sidebar", "planning", "planning.json")
 DESK_LABELS = os.path.join(APP_DIR, "desk_labels.py")
 HANDBOOK = os.path.join(APP_DIR, "handbook_pages", "cost-allocation.md")
 BUILD_MODEL_FIXTURE = os.path.join(APP_DIR, "fixtures", "build_model.json")
 
-NAME = "Allocated P&L"
+NAME = "Allocated Profit and Loss"
 #: The report's ref_doctype is Scenario, which grants ``report`` to these
 #: four (test_report_roles_can_report.py); an Entity Accountant reads their
 #: own entities (the scope test below).
@@ -268,7 +268,7 @@ class _Site:
         konsol.close.ch_read = ch_read
         konsol.entity_permissions = perms
         try:
-            spec = importlib.util.spec_from_file_location("allocated_pnl_t", REPORT_PY)
+            spec = importlib.util.spec_from_file_location("allocated_profit_and_loss_t", REPORT_PY)
             m = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(m)
             out = m.execute(filters)
@@ -369,8 +369,10 @@ def test_the_messages_profit_figures_equal_the_total_profit_row():
     profit = data[-1]
     assert profit["line"] == "Profit after allocation" and profit["parent_key"] == "m:Total"
     assert profit["after"] == 3550.0 and profit["booked"] == 3550.0
-    assert "3,550.00 after allocation, 3,550.00 before" in message
-    assert "-3,550.00" not in message
+    assert "profit reads positive: 3,550.00 after allocation, 3,550.00 before" in message
+    assert "-3,550.00 after allocation" not in message
+    # the Total row itself stays debit-positive (After -3,550.00): only the profit figures flip
+    assert "Total After -3,550.00" in message
 
 
 def test_a_blank_member_is_unassigned_and_sorted_last():
@@ -715,12 +717,12 @@ def test_the_build_model_fixture_holds_the_pnl_model_in_the_allocation_domain():
     assert row["doctype"] == "Build Model"
 
 
-def test_the_handbook_reads_the_allocated_pnl():
+def test_the_handbook_reads_the_allocated_profit_and_loss():
     with open(HANDBOOK, encoding="utf-8") as fh:
         page = fh.read()
     assert "## Reading the result" in page
     section = page.split("## Reading the result", 1)[1].split("\n## ", 1)[0]
-    assert "Allocated P&L" in section
+    assert "Allocated Profit and Loss" in section
     for word in ("Booked", "Allocated", "After", "Profit after allocation", "Year to Date", "Unassigned"):
         assert word in section, word
     for number in ("875", "525"):
