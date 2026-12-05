@@ -39,17 +39,36 @@ class _Doc:
         self.site.inserts.append((self.data["doctype"], self.data["name"]))
 
 
+class _Row(dict):
+    """frappe._dict: a dict whose missing attributes read None."""
+
+    def __getattr__(self, key):
+        return self.get(key)
+
+
 class _Site:
-    def __init__(self, measures=None, datasets=None, required_rows=()):
+    def __init__(self, measures=None, datasets=None, required_rows=(), refused=()):
         self.measures = dict(measures or {})
         self.datasets = dict(datasets or {})
         #: existing Dataset Dimension rows with required=1, as (parent, dimension)
         self.required_rows = list(required_rows)
+        #: Dataset names the stubbed api._scenario_needed_error refuses
+        self.refused = set(refused)
         self.inserts, self.saves, self.deleted, self.printed = [], 0, [], []
+        self.predicate_calls = []  # (fact_name, measure) the patch asked about
 
     def run(self):
         site = self
         frappe = types.ModuleType("frappe")
+        api = types.ModuleType("konsol.api")
+
+        def scenario_needed_error(fact, measure):
+            site.predicate_calls.append((fact.fact_name, measure))
+            if fact.fact_name in site.refused:
+                return f"Dataset '{fact.fact_name}' keeps one set of rows per scenario (stub)"
+            return None
+
+        api._scenario_needed_error = scenario_needed_error
 
         class DB:
             def exists(self, doctype, name):
@@ -68,18 +87,27 @@ class _Site:
             if doctype == "Dataset Dimension":
                 assert filters == {"parenttype": "Dataset", "required": 1}, filters
                 return [{"parent": p, "dimension": d} for p, d in site.required_rows]
-            if doctype == "Dataset":
-                assert pluck == "name" and set(filters) == {"scenario_key"}, filters
+            if doctype == "Dataset" and pluck == "name":
+                assert set(filters) == {"scenario_key"}, filters
                 return sorted(n for n, d in site.datasets.items()
                               if d.get("scenario_key") == filters["scenario_key"])
+            if doctype == "Dataset":
+                # every Dataset, with the columns _scenario_needed_error reads
+                assert not filters and fields, (filters, fields)
+                for col in ("fact_name", "has_scenario_id", "default_measure",
+                            "clickhouse_table", "reroute_measure", "reroute_table"):
+                    assert col in fields, col
+                return [_Row({f: d.get(f) for f in fields}, fact_name=d.get("fact_name", n))
+                        for n, d in sorted(site.datasets.items())]
             raise AssertionError(doctype)
 
         frappe.db = DB()
         frappe.cache = lambda: Cache()
         frappe.get_doc = get_doc
         frappe.get_all = get_all
-        saved = sys.modules.get("frappe")
+        saved = {k: sys.modules.get(k) for k in ("frappe", "konsol.api")}
         sys.modules["frappe"] = frappe
+        sys.modules["konsol.api"] = api
         real_print = builtins.print
         builtins.print = lambda *a, **k: site.printed.append(" ".join(str(x) for x in a))
         try:
@@ -89,11 +117,48 @@ class _Site:
             m.execute()
         finally:
             builtins.print = real_print
-            if saved is None:
-                sys.modules.pop("frappe", None)
-            else:
-                sys.modules["frappe"] = saved
+            for k, mod in saved.items():
+                if mod is None:
+                    sys.modules.pop(k, None)
+                else:
+                    sys.modules[k] = mod
         return self
+
+
+# ── re-review 1: Datasets whose blank-scenario read B2 now refuses ──────────
+
+_SITE_DATASETS = {
+    "zz_runs": {"doctype": "Dataset", "fact_name": "zz_runs", "scenario_key": "zz_runs",
+                "has_scenario_id": 1, "default_measure": "after_amount",
+                "clickhouse_table": "epm_gold.zz_runs_fact"},
+    "zz_tb": {"doctype": "Dataset", "fact_name": "zz_tb", "scenario_key": "zz_tb",
+              "has_scenario_id": 0, "default_measure": "period_net_amount",
+              "clickhouse_table": "epm_gold.zz_tb"},
+}
+
+
+def test_existing_datasets_a_blank_scenario_read_now_refuses_are_named():
+    site = _Site(datasets=_SITE_DATASETS, refused={"zz_runs"}).run()
+    lines = [p for p in site.printed if "zz_runs" in p]
+    assert len(lines) == 1, site.printed
+    assert "scenario" in lines[0] and "refused" in lines[0], lines[0]
+    assert not [p for p in site.printed if "zz_tb" in p], site.printed
+
+
+def test_the_predicate_is_asked_about_every_existing_dataset_but_the_shipped_one():
+    site = _Site(datasets=_SITE_DATASETS).run()
+    # allocated_pnl is inserted by this run and is the Dataset the rule is
+    # for: not asked about. The others are asked with their default measure.
+    assert sorted(site.predicate_calls) == [("zz_runs", "after_amount"), ("zz_tb", "period_net_amount")]
+
+
+def test_the_patch_reuses_the_read_paths_predicate():
+    with open(PATCH_PY, encoding="utf-8") as fh:
+        src = fh.read()
+    assert "from konsol.api import _scenario_needed_error" in src
+    for copied in ("_BUDGET_EXCLUDES_FORECAST", "_FORECAST_BY_NAME_ONLY",
+                   "_NEEDS_CURRENT_FORECAST", "_BUDGET_SCENARIO_COLUMN"):
+        assert copied not in src, copied
 
 
 def test_inserts_the_three_measures_then_the_dataset():

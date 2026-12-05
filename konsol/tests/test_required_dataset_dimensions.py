@@ -227,6 +227,27 @@ def test_the_child_lookup_is_made_once_per_request_and_dataset():
     assert [d for d, _ in calls].count("Dataset") == 4
 
 
+def test_a_dataset_save_forgets_the_memo_so_the_next_read_requeries():
+    # Re-review 2: a long-lived process that toggles `required` on a Dataset
+    # and then reads must not see the list it memoised before the save.
+    get_all, calls = _site(["department"], [{"dimension": "department", "required": 1}])
+    api = _load_api(get_all)
+    api._get_fact(fact="allocated_pnl")
+    api._get_fact(fact="allocated_pnl")
+    assert [d for d, _ in calls].count("Dataset Dimension") == 1
+    api.clear_required_dimensions_memo()
+    api._get_fact(fact="allocated_pnl")
+    assert [d for d, _ in calls].count("Dataset Dimension") == 2
+    api.clear_required_dimensions_memo()  # nothing memoised: no error
+    # The Dataset controller clears it on every save (validate; the
+    # controller is pinned to have no on_update, test_fact_registry).
+    with open(os.path.join(APP_DIR, "epm", "doctype", "dataset", "dataset.py"), encoding="utf-8") as fh:
+        src = fh.read()
+    validate = src.split("    def validate(self):", 1)[1].split("\n    def ", 1)[0]
+    assert "clear_required_dimensions_memo()" in validate, validate
+    assert "from konsol.api import clear_required_dimensions_memo" in src
+
+
 def test_a_dataset_declaring_no_dimension_costs_no_child_lookup():
     get_all, calls = _site([], [])
     api = _load_api(get_all)
