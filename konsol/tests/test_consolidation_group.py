@@ -617,3 +617,77 @@ def test_budget_exit_treatment_is_the_last_warehouse_column():
     assert NEW_COLUMNS[-1] == "budget_exit_treatment"
     assert _ddl_columns("epm_gold.consolidation_groups")[-1] == "budget_exit_treatment"
     assert _source().count('"budget_exit_treatment": "budget_exit_treatment"') == 1
+
+
+# --- konsol#552 K7: a root's budget policy also requests the scenarios build --
+
+BUDGET_POLICY_FIELDS = ("budget_exit_treatment", "partial_period_treatment", "exit_gain_loss_account",
+                        "disposal_gain_loss_account", "nci_account")
+
+
+@contextlib.contextmanager
+def _build_requests():
+    """konsol.tasks stubbed: yields the (doctype, name, method, scope)
+    requests the controller makes itself (scope None is the mapped one, which
+    hooks.py requests on every save)."""
+    made = []
+    tasks = types.ModuleType("konsol.tasks")
+    tasks.queue_consolidation_build = lambda doc, method, scope=None: made.append(
+        (doc.doctype, doc.name, method, scope))
+    saved = sys.modules.get("konsol.tasks")
+    sys.modules["konsol.tasks"] = tasks
+    try:
+        yield made
+    finally:
+        if saved is None:
+            sys.modules.pop("konsol.tasks", None)
+        else:
+            sys.modules["konsol.tasks"] = saved
+
+
+def _saved_group(changed=(), parent=None):
+    """A group as on_update sees it: ``changed`` are the fields whose value
+    differs from the saved copy (Frappe's has_value_changed)."""
+    d = _root(parent_consolidation_group=parent)
+    d.doctype, d.name = "Consolidation Group", "CG-ZZGRP-"
+    d.has_value_changed = lambda field: field in changed
+    return d
+
+
+def test_a_root_policy_change_also_requests_the_scenarios_build():
+    """The budget reads these five from the root, and its consolidated layers
+    are in the scenarios domain, which the consolidation build (requested by
+    hooks.py) does not reach. Each one alone adds the request."""
+    for field in BUDGET_POLICY_FIELDS:
+        with _build_requests() as made:
+            _saved_group(changed=(field,))._request_budget_rebuild("on_update")
+        assert made == [("Consolidation Group", "CG-ZZGRP-", "on_update", "scenarios")], (field, made)
+
+
+def test_the_five_fields_are_the_ones_the_warehouse_receives():
+    """A guard on the list: each is a real field and a synced column."""
+    assert set(BUDGET_POLICY_FIELDS) <= set(_fields())
+    assert set(BUDGET_POLICY_FIELDS) <= set(M.ConsolidationGroup.CH_FIELD_MAP.values())
+    assert tuple(M.ConsolidationGroup.BUDGET_POLICY_FIELDS) == BUDGET_POLICY_FIELDS
+
+
+def test_an_unrelated_group_change_adds_no_scenarios_request():
+    with _build_requests() as made:
+        _saved_group(changed=("entity_name", "reporting_currency", "goodwill_method",
+                              "ic_difference_account", "goodwill_account"))._request_budget_rebuild("on_update")
+        _saved_group(changed=())._request_budget_rebuild("on_update")
+    assert made == []
+
+
+def test_an_entity_node_never_requests_it():
+    """Policy is declared on the root only; a node with a parent is not it,
+    even if one of the five fields somehow changed on it."""
+    with _build_requests() as made:
+        _saved_group(changed=BUDGET_POLICY_FIELDS, parent="ZZGRP")._request_budget_rebuild("on_update")
+    assert made == []
+
+
+def test_on_update_makes_the_request_and_a_delete_does_not():
+    """on_update calls it, once, and a delete does not."""
+    assert "self._request_budget_rebuild(" in _body(_source(), "on_update")
+    assert "_request_budget_rebuild" not in _body(_source(), "after_delete")

@@ -208,6 +208,8 @@ def _load(flags, next_start=None, first_period_affected=None, gate=None):
                 sys.modules.pop(n, None)
             else:
                 sys.modules[n] = old
+    module.queue_build_request = lambda doc, method, scope=None: _BUILD_REQUESTS.append(
+        (doc.doctype, doc.name, method, scope))
     return module
 
 
@@ -1455,10 +1457,47 @@ def test_117f_owner_refusal_names_the_callers_field_and_gives_none_when_sound():
         "Owner Node CG-ZZ_TYPO- is not a Consolidation Group node.")
 
 
+# --- konsol#552 K7: a period change also requests the scenarios build ----------
+
+#: (doctype, name, method, scope) of every build request the controllers made
+#: since the last clear; scope None is the DOCTYPE_BUILD_MAP one (hooks.py).
+#: _load replaces the controller's queue_build_request with a recorder, so a
+#: test never reaches konsol.tasks.
+_BUILD_REQUESTS = []
+
+
+def test_submit_and_cancel_also_request_the_scenarios_build():
+    """The budget's consolidated layers (gold_budget_ownership_exits among
+    them) are in the scenarios domain, which the consolidation scope does not
+    build. hooks.py already requests the mapped scope on submit and cancel;
+    the controller adds the scenarios one, a second job (its job_id carries
+    the scope) and a second Build Approval (the debounce is per scope), so
+    neither swallows the other."""
+    module = _load({"in_install": False, "in_import": False, "in_migrate": False, "in_patch": False})
+    _capture_after_commit(module)
+    _BUILD_REQUESTS.clear()
+    _link_doc(module, 1).on_submit()
+    assert _BUILD_REQUESTS == [("Ownership Period", _SAVED["name"], "on_submit", "scenarios")]
+    _BUILD_REQUESTS.clear()
+    _link_doc(module, 2).on_cancel()
+    assert _BUILD_REQUESTS == [("Ownership Period", _SAVED["name"], "on_cancel", "scenarios")]
+
+
+def test_a_refused_submit_requests_nothing():
+    """The request follows the work it describes: a submit that throws before
+    the end (the predecessor moved) queues no build."""
+    module, _, _ = _site([_row(_PRED, _D(2025, 1, 1), end=_D(2025, 11, 30))])
+    _BUILD_REQUESTS.clear()
+    with pytest.raises(_Refused):
+        _change(module, docstatus=1, superseded_end_date=None).on_submit()
+    assert _BUILD_REQUESTS == []
+
+
 # --- a link rebuilds the closure (demo-ext-simple, 8 Nov 2026) ---------------
 
 def _link_doc(module, docstatus):
-    return module.OwnershipPeriod(dict(_SAVED), doctype="Ownership Period", docstatus=docstatus, supersedes=None)
+    return module.OwnershipPeriod(None, **{**_SAVED, "doctype": "Ownership Period",
+                                           "docstatus": docstatus, "supersedes": None})
 
 
 def _capture_after_commit(module):
