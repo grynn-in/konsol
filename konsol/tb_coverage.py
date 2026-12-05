@@ -30,6 +30,11 @@ TB_TABLE = "epm_gold.gold_trial_balance"
 #: budget zero (decision of 22 Sep 2026).
 ACTUALS = "actuals"
 
+#: The Dataset scenario_key of the consolidated fact (konsol#632). Its table,
+#: ``gold_consolidated_fact``, stores the group in ``data_area_id``, so
+#: ``coverage_query`` fits it unchanged: the "entity" of a cell is the group.
+CONSOLIDATED = "consolidated"
+
 #: The ``error_codes`` entry of a refused cell; the add-in shows it as #N/A.
 NO_DATA = "no_data"
 
@@ -111,3 +116,14 @@ def no_tb_error_in_scope(year, periods, loaded, scope):
         if y == year and p in wanted and (allowed is None or entity in allowed):
             return None
     return f"No trial balance for any entity in {year} {period_label(periods)}"
+
+
+def no_consolidated_error(group, year, periods, loaded):
+    """Why a consolidated cell cannot be read, or None (konsol#632). The
+    group has no consolidated row in any of the cell's periods: a period
+    past its last consolidated one. A range with one consolidated period
+    reads, so a partly consolidated year gives its last loaded balance."""
+    year = int(year)
+    if any((group, year, int(p)) in loaded for p in periods):
+        return None
+    return f"No consolidated data for {group} {year} {period_label(periods)}"

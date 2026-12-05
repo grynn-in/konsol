@@ -290,7 +290,8 @@ def test_group_keyed_datasets_refuse_an_entity_code():
 
 
 def test_group_keyed_dataset_reads_a_group_code():
-    result, _ = read([{"fact": "consolidated", "entity": "ZZG"}])
+    result, _ = read([{"fact": "consolidated", "entity": "ZZG"}],
+                     loaded=(("ZZG", 2026, 7),))
     assert not result.get("errors"), result
 
 
@@ -299,7 +300,7 @@ def test_group_codes_are_looked_up_once_per_batch():
     lookups = []
     result, _ = read([{"fact": "consolidated", "entity": "ZZG"},
                       {"fact": "consolidated", "entity": "ZZG", "account": "ZZ4001"}],
-                     lookups=lookups)
+                     lookups=lookups, loaded=(("ZZG", 2026, 7),))
     assert not result.get("errors"), result
     assert lookups.count("Consolidation Group") == 1
 

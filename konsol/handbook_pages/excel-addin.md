@@ -78,7 +78,8 @@ With `scenario` set to `consolidated`, `measure` picks one of three readings. Le
 
 A read of the whole year (`FY`) gives the last Regular period's value for `period_end_amount` and `ytd_amount`: P12, or P13 in a 13-period year. It does not add the periods together. `consolidated_amount` over `FY` is the sum of the movements.
 
-After the year-end close, a P&L account's `period_end_amount` at the Closing period is 0, or a figure too small to show (a rounding residue below a millionth). A period after the group's last consolidated period also reads 0, not an error (konsol#632 tracks refusing it).
+After the year-end close, a P&L account's `period_end_amount` at the Closing period is 0, or a figure too small to show (a rounding residue below a millionth). 
+A period after the group's last consolidated period is refused, for every measure: the cell shows #N/A and says "No consolidated data for <group> <year> P<n>". Nothing was consolidated there, so it is not a balance of 0. A range that holds at least one consolidated period still reads: `FY` of a year consolidated to P3 gives the P3 balance for `period_end_amount` and `ytd_amount`, and the sum of P1 to P3 for `consolidated_amount`. A period closed in the books but not yet consolidated shows #N/A until the next build finishes.
 
 ## Allocated P&L in Excel
 

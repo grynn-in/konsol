@@ -1139,11 +1139,16 @@ def _batch_query_clickhouse(requests_list):
     # The coverage check runs before the per-group checks below, so an
     # unloaded cell that also has a bad table or measure declaration shows
     # the missing trial balance first.
+    # The consolidated Dataset is checked the same way against its own table,
+    # by group: a period past the group's last consolidated one is refused
+    # (konsol#632). Rows are grouped by (table, rule) so each wording holds.
     by_table = defaultdict(list)
     for key, idx, req in keyed:
         fact = resolve_fact(key[0])
         if _is_actuals_fact(fact):
-            by_table[fact.clickhouse_table or ""].append((idx, req))
+            by_table[(fact.clickhouse_table or "", tb_coverage.ACTUALS)].append((idx, req))
+        elif _is_consolidated_fact(fact):
+            by_table[(fact.clickhouse_table or "", tb_coverage.CONSOLIDATED)].append((idx, req))
     if actual_side:
         # Judged against the table the actuals Dataset reads, like an actuals cell.
         actuals_fact = resolve_fact(tb_coverage.ACTUALS)
@@ -1151,8 +1156,8 @@ def _batch_query_clickhouse(requests_list):
             for idx, _ in actual_side:
                 errors[idx] = f"No Dataset for '{tb_coverage.ACTUALS}'"
         else:
-            by_table[actuals_fact.clickhouse_table or ""].extend(actual_side)
-    for table, actual_rows in by_table.items():
+            by_table[(actuals_fact.clickhouse_table or "", tb_coverage.ACTUALS)].extend(actual_side)
+    for (table, rule), actual_rows in by_table.items():
         if not _SAFE_TABLE_NAME.match(table):
             loaded, failure = set(), "Invalid table identifier"
         else:
@@ -1160,7 +1165,9 @@ def _batch_query_clickhouse(requests_list):
                 {req["year"] for _, req in actual_rows}, ch_settings, table,
                 {req["entity"] for _, req in actual_rows})
         for idx, req in actual_rows:
-            err = failure or tb_coverage.no_tb_error(
+            check = (tb_coverage.no_consolidated_error
+                     if rule == tb_coverage.CONSOLIDATED else tb_coverage.no_tb_error)
+            err = failure or check(
                 req["entity"], req["year"], req["periods"], loaded)
             if err:
                 errors[idx] = err
@@ -1368,6 +1375,12 @@ def _batch_query_clickhouse(requests_list):
 def _is_actuals_fact(fact):
     """The Dataset whose read konsol#401 checks against the loaded TBs."""
     return bool(fact) and (fact.scenario_key or "") == tb_coverage.ACTUALS
+
+
+def _is_consolidated_fact(fact):
+    """The Dataset whose read konsol#632 checks against the consolidated
+    periods the warehouse holds."""
+    return bool(fact) and (fact.scenario_key or "") == tb_coverage.CONSOLIDATED
 
 
 def _query_failure_message(exc, title="ClickHouse query failed"):
