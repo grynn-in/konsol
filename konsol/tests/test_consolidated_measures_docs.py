@@ -40,3 +40,14 @@ def test_handbook_page_has_a_consolidated_measures_section_naming_all_three():
     section = page.split("Consolidated measures", 1)[1]
     for name in MEASURES:
         assert name in section, name
+
+
+def test_handbook_says_a_period_past_the_data_is_refused_not_zero():
+    # The page used to say such a read "reads 0" and cited the issue; it now
+    # says it is refused, with the message, and carries no issue number.
+    with open(PAGE, encoding="utf-8") as fh:
+        page = fh.read()
+    section = page.split("Consolidated measures", 1)[1].split("\n## ", 1)[0]
+    assert "No consolidated data for" in section
+    assert "also reads 0" not in section
+    assert "konsol#" not in section

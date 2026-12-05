@@ -73,6 +73,10 @@ def _read(measure, per_period):
         api._get_ch_connection = lambda: {}
 
         def fake_query(sql, params, ch_settings):
+            if read_path_stub.is_tb_coverage(sql):
+                # every period the fake warehouse holds is consolidated (#632)
+                return "".join(f"ZZG\t2026\t{p}\n"
+                               for p in sorted(per_period))
             queries.append(sql)
             return "".join(f"{params['param_e0']}\t2026\t{p}\tZZ1000\t{v}\n"
                            for p, v in sorted(per_period.items()))

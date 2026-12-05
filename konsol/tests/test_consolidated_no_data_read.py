@@ -118,7 +118,7 @@ def test_period_after_the_last_consolidated_period_is_refused():
     result, _, data = _read("5", {1, 2, 3})
     assert result["errors"] == [REFUSED_P5], result
     assert result["error_codes"] == [tb_coverage.NO_DATA]
-    assert result["values"] == [0]
+    assert result["values"] == [None]
     assert data == []  # refused before the data query
 
 
