@@ -103,7 +103,7 @@ A node of a Reporting Hierarchy built on the allocation dimension reads the same
 =K.EPM("E1", 2026, 3, "6000", "", "allocated_pnl", "", "ACT", "DEPT_TREE", "Commercial")
 ```
 
-The hierarchy must be built on an in_budget dimension (the allocation dimensions are the budget dimensions); a tree on any other dimension is refused by name. A blank `scenarioId` is refused here too, and so is `department=...` given beside a node of the department tree. The rollup is rebuilt when a Cost Allocation Run is approved and when a Reporting Hierarchy is published on a site that has an approved run, so a node follows the tree; a department the tree does not hold reaches no node, and the warehouse's allocation checks name it.
+The hierarchy must be built on an in_budget dimension (the allocation dimensions are the budget dimensions); a tree on any other dimension is refused by name. A blank `scenarioId` is refused here too, and so is `department=...` given beside a node of the department tree. The rollup is rebuilt when a Cost Allocation Run is approved, and after any other completed build while a run is approved, so a node follows a published tree once the reporting build that publish requests has finished; a department the tree does not hold reaches no node, and the warehouse's allocation checks name it.
 
 ## Reports
 

@@ -98,18 +98,24 @@ def currencies_error(sc, node, currencies, entity):
     rows span ``currencies`` (two or more), and amounts in two currencies
     never sum (konsol#657 review MAJOR 3). ``entity`` is the named entity, or
     blank for a wildcard read over the reader's entities."""
-    who = f"entity '{entity}'" if entity else "the entities read"
+    if entity:
+        who, fix = f"entity '{entity}'", "Check the entity's trial balance currencies."
+    else:
+        who, fix = "the entities read", "Name one entity."
     return (
         f"Hierarchy scenario '{sc}' at node '{node}' holds {', '.join(currencies)} "
-        f"for {who}: amounts in two currencies never sum. Name one entity."
+        f"for {who}: amounts in two currencies never sum. {fix}"
     )
 
 
 def parse_currencies(cell):
     """The currencies in ClickHouse's TabSeparated rendering of an Array(String),
-    ``['ZZC','ZZD']``, sorted; ``[]`` is no currency."""
+    ``['ZZC','ZZD']``, sorted; ``[]`` is no currency. A blank currency is
+    dropped: gold_cost_allocation_pnl gives '' to a slice with no trial-balance
+    rows, which is the entity's own currency, not a second one (#657 re-review)."""
     inner = cell.strip()[1:-1]
-    return sorted(c.strip().strip("'") for c in inner.split(",") if c.strip())
+    names = (c.strip().strip("'") for c in inner.split(","))
+    return sorted(c for c in names if c)
 
 
 def scenario_needed_error(sc):
@@ -963,7 +969,7 @@ def batch_query_hierarchy(requests_list, *, allowed_entities):
         # two together (one_currency): a wildcard read groups without the
         # entity, so two entities' currencies meet in one cell.
         one_currency = bool(cfg.get("one_currency"))
-        currency_col = ", arraySort(groupUniqArray(currency)) as currencies" if one_currency else ""
+        currency_col = ", arraySort(groupUniqArrayIf(currency, currency != '')) as currencies" if one_currency else ""
         sql = (
             f"SELECT {group_by}, coalesce({period_aggregate}, 0) as val{currency_col} "
             f"FROM {table} "
