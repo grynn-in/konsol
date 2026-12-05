@@ -795,3 +795,54 @@ _ACTUALS_PAYLOAD_BEFORE_K5 = {
 def test_actuals_payload_is_byte_identical_to_before_k5():
     result = M.statement(_s_rows(), _s_accounts(), _S_CALENDAR, _S_KEY, _s_declared(), minor_unit=2)
     assert result == _ACTUALS_PAYLOAD_BEFORE_K5
+
+
+# --- the budget's ownership_exit rows (konsol#552 K5) ---------------------
+#
+# gold_budget_ownership_exits writes ``ownership_exit`` rows into the
+# consolidated budget, one of them on account ``CTA``. The statement must
+# bucket each budget row exactly as the equivalent actuals row: a chart
+# account lands under its heading; ``CTA`` is not a chart code and lands in
+# ``not_in_chart`` (only ``adjustment_type == "cta"`` is the CTA bucket).
+
+def _exit_rows(source):
+    """The same ownership_exit row, from the actuals or the budget. Budget
+    rows carry the FCB shape, so the budget also has its entity row and
+    balancing plug; the exit row itself is identical."""
+    exit_row = [_row("4100", -200.0, adjustment_type="ownership_exit")]
+    if source == "budget":
+        return [_row("4100", -1000.0, adjustment_type="entity"),
+                _row("UNBALANCED", 1000.0, adjustment_type="unbalanced")] + exit_row
+    return exit_row
+
+
+def test_budget_ownership_exit_on_a_chart_account_buckets_as_actuals_do():
+    actuals = M.heading_amounts(_exit_rows("actuals"), _s_accounts(), {_KEY}, minor_unit=2)
+    budget = M.heading_amounts(_exit_rows("budget"), _s_accounts(), {_KEY}, minor_unit=2)
+
+    assert actuals["headings"] == {"4": -200.0}
+    assert actuals["not_in_chart"] == {}
+    assert actuals["cta"] == 0.0
+    # Budget: the entity row and the exit both sit under heading 4; the plug
+    # is its own bucket. Stripping those, the exit lands where actuals put it.
+    assert budget["headings"] == {"4": -1200.0}
+    assert budget["not_in_chart"] == actuals["not_in_chart"] == {}
+    assert budget["cta"] == actuals["cta"] == 0.0
+
+
+def test_budget_ownership_exit_on_cta_buckets_as_actuals_do():
+    exit_on_cta = [_row("CTA", 7.5, adjustment_type="ownership_exit")]
+    budget_rows = [_row("4100", -1000.0, adjustment_type="entity"),
+                   _row("UNBALANCED", 1000.0, adjustment_type="unbalanced")] + exit_on_cta
+
+    actuals = M.heading_amounts(exit_on_cta, _s_accounts(), {_KEY}, minor_unit=2)
+    budget = M.heading_amounts(budget_rows, _s_accounts(), {_KEY}, minor_unit=2)
+
+    # An ownership_exit on "CTA" is not the cta bucket (that is only
+    # adjustment_type "cta"); it falls into not_in_chart under its literal
+    # code, for actuals and budget alike.
+    assert actuals["not_in_chart"] == {"CTA": 7.5}
+    assert actuals["cta"] == 0.0
+    assert budget["not_in_chart"] == actuals["not_in_chart"]
+    assert budget["cta"] == actuals["cta"] == 0.0
+    assert budget["unbalanced"] == 1000.0
