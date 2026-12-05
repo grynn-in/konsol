@@ -744,7 +744,7 @@ def test_dbt_config_does_no_clickhouse_io():
             imported |= {a.name for a in node.names}
         elif isinstance(node, ast.ImportFrom):
             imported.add(node.module or "")
-    assert imported <= {"re", "frappe", "yaml"}, imported
+    assert imported <= {"os", "re", "frappe", "yaml"}, imported  # os: listing models/ (#628)
 
 
 # --- publish() says which Build Approval it queued (#351 review, as #350) --

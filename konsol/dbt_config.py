@@ -4,6 +4,7 @@ Reads Dimension, Measure, and Fiscal Period docs from Frappe and
 regenerates the vars section of dbt_project.yml, preserving all
 non-vars sections (models, seeds, paths, etc.).
 """
+import os
 import re
 
 import frappe
@@ -389,6 +390,26 @@ def _build_model_domain_mapping():
     return {d.model_name: d.build_domain for d in docs if d.build_domain}
 
 
+def split_known_models(mapping, project_path):
+    """(kept, skipped): the Build Model rows whose model the dbt project has,
+    and the names it lacks, sorted (konsol#628).
+
+    build_model.json is force-imported and never deletes, so a rollback leaves
+    rows for models the project no longer has. Their tags must not be written.
+    The project's models are the .sql files under models/ beside
+    dbt_project.yml. Without that folder (dbt on another host) the models
+    cannot be listed, so every row is kept.
+    """
+    models_dir = os.path.join(os.path.dirname(os.path.abspath(project_path)), "models")
+    if not os.path.isdir(models_dir):
+        return dict(mapping), []
+    present = set()
+    for _root, _dirs, files in os.walk(models_dir):
+        present.update(f[:-4] for f in files if f.endswith(".sql"))
+    kept = {k: v for k, v in mapping.items() if k in present}
+    return kept, sorted(k for k in mapping if k not in present)
+
+
 def regenerate_model_domains():
     """Write the gold models' domain tags into dbt_project.yml, surgically.
 
@@ -410,7 +431,12 @@ def regenerate_model_domains():
         )
         return
 
-    mapping = _build_model_domain_mapping()
+    mapping, skipped = split_known_models(_build_model_domain_mapping(), path)
+    if skipped:
+        frappe.logger().warning(
+            "model domains: no tag written for Build Model(s) the dbt project "
+            f"does not have: {', '.join(skipped)}"
+        )
     if not mapping:
         return
 
