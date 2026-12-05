@@ -9,8 +9,12 @@ import frappe
 from konsol.clickhouse import after_commit_once, sync_table
 from konsol.governed_reference import GovernedReferenceDocument
 from konsol.reporting_hierarchy_seed import flatten_reporting_hierarchies
+from konsol.schema_lifecycle import request_governed_rebuild
 
 _REPORTING_BUILD_SCOPE = "reporting"
+#: konsol.tasks.ALLOCATION_SCOPE, spelled here so this controller need not import
+#: tasks (test_reporting_hierarchy_allocation_rebuild pins the two agree).
+_ALLOCATION_BUILD_SCOPE = "allocation"
 
 
 class ReportingHierarchy(GovernedReferenceDocument):
@@ -49,6 +53,24 @@ class ReportingHierarchy(GovernedReferenceDocument):
         """The rows are computed, not field-mapped — flatten instead. After
         the commit, once per transaction (konsol#124)."""
         after_commit_once(("reporting_hierarchies",), type(self).resync_staging)
+
+    def _request_rebuild(self, action):
+        """The reporting build, and the allocation build too when the site has
+        an approved Cost Allocation Run (konsol#657 review MAJOR 2).
+
+        The allocated P&L rollup (gold_cost_allocation_pnl_at_hierarchy_node)
+        is domain:allocation, an isolated scope every other build excludes, so
+        the reporting build leaves it on the old tree while konsol validates a
+        node against the new one: a new group node read 0.0. Both requests go
+        through request_governed_rebuild, a Build Approval that commits with
+        this publish and is enqueued after the commit, debounced per scope:
+        once per transaction. With no approved run there is nothing to
+        rebuild and no second request.
+        """
+        result = super()._request_rebuild(action)
+        if frappe.db.exists("Cost Allocation Run", {"docstatus": 1}):
+            request_governed_rebuild(self, action, scope=_ALLOCATION_BUILD_SCOPE)
+        return result
 
     def validate(self):
         self._validate_default_unique()

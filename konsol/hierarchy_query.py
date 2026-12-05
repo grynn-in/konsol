@@ -83,8 +83,33 @@ HIERARCHY_SCENARIO_CONFIG = {
         # would add them together, so it is refused, as the flat read refuses
         # it (api._scenario_needed_error, PR #656 review B2).
         "needs_scenario_id": True,
+        # Entity currency, and a wildcard read groups without data_area_id: two
+        # entities in two currencies would be added together. The read asks
+        # the rollup which currencies the cell spans and refuses more than one,
+        # naming them (konsol#657 review MAJOR 3). Budget, forecast and
+        # variance have the same gap, filed as konsol#751, not changed here.
+        "one_currency": True,
     },
 }
+
+
+def currencies_error(sc, node, currencies, entity):
+    """Why a hierarchy read of ``sc`` at ``node`` cannot read its cell: the
+    rows span ``currencies`` (two or more), and amounts in two currencies
+    never sum (konsol#657 review MAJOR 3). ``entity`` is the named entity, or
+    blank for a wildcard read over the reader's entities."""
+    who = f"entity '{entity}'" if entity else "the entities read"
+    return (
+        f"Hierarchy scenario '{sc}' at node '{node}' holds {', '.join(currencies)} "
+        f"for {who}: amounts in two currencies never sum. Name one entity."
+    )
+
+
+def parse_currencies(cell):
+    """The currencies in ClickHouse's TabSeparated rendering of an Array(String),
+    ``['ZZC','ZZD']``, sorted; ``[]`` is no currency."""
+    inner = cell.strip()[1:-1]
+    return sorted(c.strip().strip("'") for c in inner.split(",") if c.strip())
 
 
 def scenario_needed_error(sc):
@@ -934,8 +959,13 @@ def batch_query_hierarchy(requests_list, *, allowed_entities):
         in_values = ", ".join(in_tuples)
         period_in = ", ".join(period_placeholders)
 
+        # The currencies the cell spans, for a table whose read must not add
+        # two together (one_currency): a wildcard read groups without the
+        # entity, so two entities' currencies meet in one cell.
+        one_currency = bool(cfg.get("one_currency"))
+        currency_col = ", arraySort(groupUniqArray(currency)) as currencies" if one_currency else ""
         sql = (
-            f"SELECT {group_by}, coalesce({period_aggregate}, 0) as val "
+            f"SELECT {group_by}, coalesce({period_aggregate}, 0) as val{currency_col} "
             f"FROM {table} "
             f"WHERE hierarchy_name = {{hname:String}} "
             f"AND hierarchy_member_code = {{node:String}} "
@@ -950,10 +980,14 @@ def batch_query_hierarchy(requests_list, *, allowed_entities):
         try:
             raw = _clickhouse_query(sql, params, ch_settings)
             result_lookup = {}
+            spanned = {}  # key -> the currencies the cell spans (one_currency)
             for line in raw.split("\n"):
                 if not line:
                     continue
                 parts = line.split("\t")
+                if one_currency:
+                    spanned[tuple(parts[:-2])] = parse_currencies(parts[-1])
+                    parts = parts[:-1]
                 result_lookup[tuple(parts[:-1])] = float(parts[-1])
 
             for _, (idx, req) in enumerate(group_items):
@@ -964,6 +998,14 @@ def batch_query_hierarchy(requests_list, *, allowed_entities):
                     lookup_key = [req.get("entity", ""), str(req["year"]), req["account"]]
                 for dn in dim_names_sorted:
                     lookup_key.append(dims.get(dn, ""))
+                currencies = spanned.get(tuple(lookup_key), [])
+                if len(currencies) > 1:
+                    # Two currencies met in this cell: refused by name, never
+                    # one number (konsol#657 review MAJOR 3).
+                    values[idx] = None
+                    errors[idx] = currencies_error(
+                        sc, node, currencies, "" if wildcard else req.get("entity", ""))
+                    continue
                 values[idx] = result_lookup.get(tuple(lookup_key), 0.0)
 
         except requests.exceptions.Timeout:
