@@ -34,6 +34,13 @@ _Written 12 September 2026, refreshed that night, on 13 September, again for the
   - konsol#607 deploy to the example sites waits on Deepak Pai's go.
   - konsol#632 and konsolidat#369 have HMDs being written.
 
+**Update (6 Dec 2026): allocation reporting, option E complete: the group view is merged** (konsol#269; konsolidat#426, e804b444; konsol#757, dbc894ff). The group view is option A, chosen under the standing rule (5 Dec 2026), not Deepak Pai's pick.
+- `gold_cost_allocation_group_pnl` holds each entity's allocated P&L in the group's currency. Rate, method, share, a deal period's fraction and the year-end close are all read back from the consolidated trial balance and its journals, so booked figures tie to the CTB. The year-end close adjusts only the close the system creates, not a P13 a site uploads itself. The report Group Allocated Profit and Loss names the entities in the view and each excluded entity with its reason.
+- Rule sets and runs now refuse three cases: a pool and an allocation account at different translation methods; a Balance Sheet Allocation Account; a historical-rate Allocation Account. A report-only patch names existing rule sets that break this.
+- Also merged: hierarchy-node reads of the allocated P&L (#657); currency on allocation lines (#754); intercompany pool accounts refused (#755); Dataset mirrors cleared and resynced (#658).
+- Live test CA-GV passed items 1–7 on the local test site. Both local stacks run konsol d017da42 with konsolidat 654e43ef; the move to these merges is next.
+- Follow-ups: #751, budget and forecast wildcard node reads sum currencies; konsolidat#427, budget and forecast in the group view; #628.
+
 **Update (5 Dec 2026): allocation reporting, option E stages A–C merged: the allocated cost can now be seen** (konsol#269). Option E is Deepak Pai's (2 Dec 2026): a run report, then an allocated P&L, then an Excel measure, then a group view. D-only and A-only were rejected. Every stage passed a live test on the local test site, and both local stacks run konsol 37897bc4 with konsolidat 25ff2f3a.
 - **A: Cost Allocation Result** (konsol#630, 9e36302a). A Desk report on one approved run, opened with the run's View Result button, with four views: By Department, By Account, Lines and Absorption. Booked + Sent + Received = After, and the Total row shows conservation. A run of an entity outside the reader's scope is refused without naming the entity.
 - **B: Allocated P&L** (konsolidat#410, cf28e491; konsol#653, 68300254).
