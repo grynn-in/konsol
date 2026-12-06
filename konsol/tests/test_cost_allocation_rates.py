@@ -322,6 +322,7 @@ def _rs_module(members=("IT", "HR", "Sales", "Ops")):
     module._dimension_state = lambda dim: ("Published", 1)
     module._dimension_members = lambda dim: set(members)
     module._driver_dimensions = lambda names: {n: "dim_zz" for n in names}
+    module._intercompany_under = lambda accounts: {}   # konsol#755: no account is intercompany
     return module
 
 

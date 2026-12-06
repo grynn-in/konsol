@@ -376,6 +376,7 @@ def _rs_module(state=("Published", 1), members=("A", "B", "C"), drivers=None):
     module._dimension_members = lambda dim: set(members)
     module._driver_dimensions = lambda names: dict(
         drivers if drivers is not None else {n: "dim_zz" for n in names})
+    module._intercompany_under = lambda accounts: {}   # konsol#755: no account is intercompany
     return module
 
 

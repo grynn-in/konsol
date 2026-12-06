@@ -31,6 +31,16 @@ Switching a driver's Source asks before it removes the rows entered for the old 
 
 In the worked example below, Headcount could be a Fixed Weights driver: HR 2, Sales 5, Ops 3, each Effective From the first day of the fiscal year. Compute gives the same shares in every period and scenario until you add a new window. If IT's cost should instead follow each division's revenue, make a driver with Source Account Set, the revenue accounts, and Value Sign Reversed: a department that booked 500 of revenue counts 500, not −500.
 
+## Intercompany accounts
+
+An allocation may not move cost on an intercompany account: one with **Allow Intercompany** ticked in the group chart (Main Account). Consolidation eliminates intercompany balances, so allocated cost on such an account would be counted twice at group level, or show a cost the group does not have.
+
+- A rule set refuses to save a **Cost Pool Account** that is intercompany, or a heading with an intercompany account under it (a group includes its descendants), and an intercompany **Allocation Account**. The message names the account and what to change.
+- The check runs when the rule set is Active. A Draft or Inactive rule set from before this rule can still be edited and retired; making it Active is refused until the account is changed.
+- If an account becomes intercompany after the rule set was saved, approving a run refuses and names the run, the rule set and the account. Change the rule set, then compute the weights again.
+- A run that is already approved is not re-checked: the next migrate reports every approved run and rule set on an intercompany account. Cancel and re-approve such a run after changing the rule set.
+- An **Account Set** driver may read intercompany accounts. Its accounts are a statistic the pool is split by: nothing is posted on them. A Declared Rate charge is rate × driver units, but it is booked on the Allocation Account, which is checked. Whether intercompany revenue should drive a split is your policy.
+
 ## Methods
 
 - **Direct**: each sender gives its cost straight to the departments it serves. A sender may not receive, so service departments are never charged for each other.
@@ -150,7 +160,13 @@ The same numbers reach a workbook through the Excel add-in's `=K.EPM` with the s
 =K.EPM("E1", 2026, 3, "6000", "", "allocated_pnl", "department=Sales")
 ```
 
-For the worked example that cell reads 875: Sales' share of IT and HR. A formula that leaves the required dimension out is refused, with a message naming the Dataset and the dimension; it is never the departments added together. The Excel add-in page has the details.
+For the worked example that cell reads 875: Sales' share of IT and HR. A formula that leaves the required dimension out is refused, with a message naming the Dataset and the dimension; it is never the departments added together.
+
+A group of departments is read through a Reporting Hierarchy built on the allocation dimension: name the hierarchy and the node instead of `department=...`, and the cell reads the node's departments added together, as the tree stood at the period's end date. At a leaf the number is the flat formula's; at a group it is the sum of its leaves. The hierarchy must be built on an in_budget dimension, and `scenarioId` must be given. The Excel add-in page has the details.
+
+```
+=K.EPM("E1", 2026, 3, "6000", "", "allocated_pnl", "", "ACT", "DEPT_TREE", "Commercial")
+```
 
 ## The group view
 
