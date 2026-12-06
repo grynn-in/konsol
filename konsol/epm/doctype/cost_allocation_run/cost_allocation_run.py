@@ -917,13 +917,14 @@ class CostAllocationRun(Document):
             "intercompany. " + " ".join(errors) + " Change the rule set, then recompute the weights.")
 
     def _refuse_mixed_translation_methods(self, chart):
-        """konsol#757 review M3 and m5: the rule set refused, at its Active save,
-        a Declared Allocation Account that translates at another method than
-        the Cost Pool Accounts (Main Account.fx_method, blank is closing) and a
-        Balance Sheet Allocation Account; an account whose Fx Method or
-        Statement Section changed since is caught here, at the approval, from
-        the same FOR UPDATE chart read (``chart``). Declared Allocation Account
-        mode only: under Sender's Own Accounts a line stays on its account."""
+        """konsol#757 review M3, m5 and round 2 m-d: the rule set refused, at
+        its Active save, a Declared Allocation Account that translates at
+        another method than the Cost Pool Accounts (Main Account.fx_method,
+        blank is closing), a Balance Sheet Allocation Account and one at the
+        historical rate; an account whose Fx Method or Statement Section
+        changed since is caught here, at the approval, from the same FOR UPDATE
+        chart read (``chart``). Declared Allocation Account mode only: under
+        Sender's Own Accounts a line stays on its account."""
         if self.get("receiver_account_mode") != model.DECLARED_ACCOUNT:
             return
         allocation = self.get("allocation_account") or None
@@ -941,10 +942,14 @@ class CostAllocationRun(Document):
         bs = model.balance_sheet_allocation_account_error(allocation, alloc_row.get("statement_section"))
         if bs:
             errors.append(bs)
+        hist = model.historical_allocation_account_error(allocation, alloc_row.get("fx_method"))
+        if hist:
+            errors.append(hist)
         if not errors:
             return
-        what = ("moves cost between accounts that translate at different methods"
-                if errors[0] != bs else "names a Balance Sheet Allocation Account")
+        what = {bs: "names a Balance Sheet Allocation Account",
+                hist: "names an Allocation Account at the historical rate"}.get(
+            errors[0], "moves cost between accounts that translate at different methods")
         frappe.throw(
             f"{_PREFIX}{self.name}: rule set {self.rule_set} {what}. " + " ".join(errors)
             + " Change the rule set or the chart, then recompute the weights.")

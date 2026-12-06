@@ -1,6 +1,6 @@
 """Report cost allocation rule sets and approved runs whose accounts translate at
-different methods, or whose Allocation Account is a Balance Sheet account
-(konsol#757 review M3, m5).
+different methods, or whose Allocation Account is a Balance Sheet account or
+translates at the historical rate (konsol#757 review M3, m5, round 2 m-d).
 
 From konsol#757 a Cost Allocation Rule Set in Declared Allocation Account mode
 refuses, at an Active save, Cost Pool Accounts and an Allocation Account that
@@ -9,7 +9,11 @@ closing) and a Balance Sheet Allocation Account, and a Cost Allocation Run
 refuses them at its approval. An allocation reclassifies amounts the
 consolidation has already translated, so it must create no exchange difference
 (IAS 21; the year-end close's rule, konsolidat#259-1); a balance sheet account
-is retranslated at each closing rate, so the group view could never tie it out.
+is retranslated at each closing rate, so the group view could never tie it out;
+a historical-rate allocation account no trial balance row touched has no
+consolidated row and no tranche, so the group view has no rate for it and
+leaves its lines out (the allocation then does not net to zero in group
+currency).
 
 Rule sets saved before that refusal, and runs approved under them, are not
 caught by either gate until they are next saved or approved. This patch only
@@ -79,6 +83,9 @@ def _errors(pool, allocation, chart):
     bs = model.balance_sheet_allocation_account_error(allocation, alloc_row.get("statement_section"))
     if bs:
         errors.append(bs)
+    hist = model.historical_allocation_account_error(allocation, alloc_row.get("fx_method"))
+    if hist:
+        errors.append(hist)
     return errors
 
 
@@ -142,15 +149,16 @@ def execute():
     run_lines = _run_lines(chart)
     if not set_lines and not run_lines:
         print("%s: every cost allocation rule set and approved run moves cost between accounts of one "
-              "translation method, onto a Profit and Loss account." % PATCH)
+              "translation method, onto a Profit and Loss account at the average or closing rate." % PATCH)
         return
     sets = len({name for name, _text in set_lines})
     runs = len({name for name, _text in run_lines})
     message = (
         "%s: %d rule set(s) and %d approved run(s) move cost between accounts that translate at different "
-        "methods, or onto a Balance Sheet account. A rule set refuses this at its next Active save and a run "
-        "at its approval; until then the allocated P&L carries an exchange difference the allocation "
-        "invented, which the group view's conserved check names.\n%s\n"
+        "methods, onto a Balance Sheet account, or onto an account at the historical rate. A rule set refuses "
+        "this at its next Active save and a run at its approval; until then the allocated P&L carries an "
+        "exchange difference the allocation invented, which the group view's conserved check names, or lines "
+        "the group view cannot carry.\n%s\n"
         "Fix each one: change the rule set or the chart's Fx Method (then recompute and re-approve its "
         "runs). Nothing was changed."
         % (PATCH, sets, runs, "\n".join(text for _name, text in set_lines + run_lines)))

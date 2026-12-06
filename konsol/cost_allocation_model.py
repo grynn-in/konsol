@@ -291,6 +291,27 @@ def balance_sheet_allocation_account_error(allocation_account, statement_section
             "Choose a Profit and Loss account." % allocation_account)
 
 
+def historical_allocation_account_error(allocation_account, allocation_fx_method):
+    """The message when the Declared Allocation Account translates at the
+    historical rate (Main Account.fx_method, read as translation_method reads
+    it), else None (konsol#757 review round 2, m-d). A historical rate is the
+    tranche of the equity movement that posted the balance, which the
+    consolidated trial balance carries on the row it translated; a Declared
+    Allocation Account no trial balance row ever touched has no such row, so
+    gold_cost_allocation_group_pnl has no rate for it (rate_source
+    'unresolved'), leaves its lines out, and the allocation no longer nets to
+    zero in group currency. The one-method rule is quiet when the pool is
+    historical too, hence a rule of its own, applied at the same three places."""
+    if not allocation_account or translation_method(allocation_fx_method) != "historical":
+        return None
+    return ("Allocation Account %s translates at the historical rate (Fx Method). A historical rate is the "
+            "tranche of the equity movement that posted the balance, read back from the consolidated trial "
+            "balance; a Declared Allocation Account no trial balance row ever touched has no consolidated row "
+            "and no tranche, so the group view would have to leave its lines out and the allocation would not "
+            "net to zero in group currency. Declare the account at Average or Closing on the chart, or choose "
+            "an Allocation Account at the pool's method." % allocation_account)
+
+
 def build_steps(rules, receivers):
     """Join rules and receivers into Steps ordered by step number.
 

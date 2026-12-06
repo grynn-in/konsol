@@ -115,10 +115,12 @@ class CostAllocationRuleSet(Document):
             frappe.throw("<br>".join(errors))
 
     def _translation_errors(self):
-        """konsol#757 review M3 and m5: under Declared Allocation Account mode,
-        every posting account of the Cost Pool Accounts and the Allocation
-        Account translate at one method (blank fx_method is closing), and the
-        Allocation Account is not a Balance Sheet account. Both legs of an
+        """konsol#757 review M3, m5 and round 2 m-d: under Declared Allocation
+        Account mode, every posting account of the Cost Pool Accounts and the
+        Allocation Account translate at one method (blank fx_method is
+        closing), the Allocation Account is not a Balance Sheet account, and it
+        does not translate at the historical rate (no trial balance row, no
+        tranche: the group view would have no rate for it). Both legs of an
         allocation are amounts the consolidation has already translated, so a
         rate difference between them would be an exchange difference the
         allocation invents (IAS 21); the warehouse's conserved check names such
@@ -144,6 +146,9 @@ class CostAllocationRuleSet(Document):
         bs = model.balance_sheet_allocation_account_error(allocation, alloc.get("statement_section"))
         if bs:
             errors.append(bs)
+        hist = model.historical_allocation_account_error(allocation, alloc_method)
+        if hist:
+            errors.append(hist)
         return errors
 
     def _intercompany_errors(self):
