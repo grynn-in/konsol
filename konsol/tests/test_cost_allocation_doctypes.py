@@ -377,6 +377,9 @@ def _rs_module(state=("Published", 1), members=("A", "B", "C"), drivers=None):
     module._driver_dimensions = lambda names: dict(
         drivers if drivers is not None else {n: "dim_zz" for n in names})
     module._intercompany_under = lambda accounts: {}   # konsol#755: no account is intercompany
+    # konsol#757 M3/m5: every account a posting account at the average rate, in the P&L
+    module._translation_facts_under = lambda accounts: {
+        a: {"leaves": [(a, "average")], "statement_section": "Profit and Loss"} for a in accounts}
     return module
 
 
