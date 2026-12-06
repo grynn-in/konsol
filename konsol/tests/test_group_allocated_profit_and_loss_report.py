@@ -353,6 +353,31 @@ def test_the_message_says_the_currency_and_that_the_group_total_is_unchanged():
     assert "EUR" not in message.split("Entities in this view")[0]   # sums are not in entity currency
 
 
+def _noisy(entity, member, account, allocated_amount):
+    r = _row(entity, member, account, "0", "0", ["ZZR1"], 1.1, 1.0, "full", "EUR")
+    r["allocated_amount"] = r["after_amount"] = allocated_amount
+    return r
+
+
+def test_float_noise_in_the_translated_lines_still_reads_conserved():
+    """Live test CA-GV, 6 Dec 2026: a pro-rated disposal's translated lines
+    (-440.00000000000006 + 110.00000000000001 + 330.00000000000006) leave about
+    1e-14, which the warehouse's conserved test accepts under materiality_floor
+    (0.005). The report read it as 'Total Allocated 0.00 is not 0'."""
+    rows = [_noisy("ZZE1", "IT", "ZZ6000", "-440.00000000000006"),
+            _noisy("ZZE1", "Sales", "ZZ6000", "110.00000000000001"),
+            _noisy("ZZE1", "Ops", "ZZ6999", "330.00000000000006")]
+    _, _, message = _Site(rows=rows).run(SLICE)
+    assert "conserved" in message.lower()
+    assert "is not 0" not in message
+
+
+def test_a_total_allocated_past_the_floor_still_reads_not_conserved():
+    rows = [_noisy("ZZE1", "IT", "ZZ6000", "-440"), _noisy("ZZE1", "Sales", "ZZ6000", "440.01")]
+    _, _, message = _Site(rows=rows).run(SLICE)
+    assert "Total Allocated 0.01 is not 0" in message
+
+
 # ── the entities the figure holds, and those it leaves out ───────────────────
 
 def test_the_entities_in_the_view_are_named_with_method_share_and_rate():
