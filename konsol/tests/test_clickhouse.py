@@ -419,3 +419,83 @@ def test_the_health_endpoint_gives_a_guest_the_public_view():
               if isinstance(n, ast.FunctionDef) and n.name == "health")
     body = ast.unparse(fn)
     assert "public_health" in body and "'Guest'" in body, body
+
+
+# konsolidat#310 S1: the retained-interest fields reach the warehouse. Each
+# table's DDL, its _ADDED_COLUMNS entry and its controller's CH_FIELD_MAP are
+# read from source (the controllers import frappe, so they are not imported).
+RETAINED_DISPOSAL_COLUMNS = [
+    ("retained_interest_fair_value", "Float64 DEFAULT 0"),
+    ("retained_interest_currency", "String DEFAULT ''"),
+    ("retained_interest_method", "String DEFAULT ''"),
+    ("retained_ownership_period", "String DEFAULT ''"),
+]
+RETAINED_GROUP_COLUMNS = [
+    ("retained_interest_account", "String DEFAULT ''"),
+]
+
+
+def _module_literal(path, name):
+    with open(path) as f:
+        tree = ast.parse(f.read())
+    for node in tree.body:
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                and getattr(node.targets[0], "id", None) == name):
+            return ast.literal_eval(node.value)
+    raise AssertionError(f"{name} not found in {path}")
+
+
+def _class_literal(path, class_name, name):
+    with open(path) as f:
+        tree = ast.parse(f.read())
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name == class_name:
+            for stmt in node.body:
+                if (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1
+                        and getattr(stmt.targets[0], "id", None) == name):
+                    return ast.literal_eval(stmt.value)
+    raise AssertionError(f"{class_name}.{name} not found in {path}")
+
+
+def _ddl_pairs(table):
+    ddl = _module_literal(CH_PATH, "_REFERENCE_TABLE_DDL")[table]
+    inside = ddl[ddl.index("(") + 1:ddl.rindex(") ENGINE")]
+    pairs = []
+    for part in inside.split(","):
+        name, _, typ = part.strip().partition(" ")
+        pairs.append((name, typ.strip()))
+    return pairs
+
+
+DISPOSAL_CTRL = os.path.join(APP_DIR, "consolidation", "doctype",
+                             "business_disposal", "business_disposal.py")
+GROUP_CTRL = os.path.join(APP_DIR, "consolidation", "doctype",
+                          "consolidation_group", "consolidation_group.py")
+
+
+def test_business_disposals_ddl_ends_with_the_retained_interest_columns():
+    pairs = _ddl_pairs("epm_staging.business_disposals")
+    assert pairs[-len(RETAINED_DISPOSAL_COLUMNS):] == RETAINED_DISPOSAL_COLUMNS, pairs
+
+
+def test_consolidation_groups_ddl_ends_with_retained_interest_account():
+    pairs = _ddl_pairs("epm_gold.consolidation_groups")
+    assert pairs[-len(RETAINED_GROUP_COLUMNS):] == RETAINED_GROUP_COLUMNS, pairs[-3:]
+
+
+def test_added_columns_ship_the_retained_interest_columns_by_alter():
+    added = _module_literal(CH_PATH, "_ADDED_COLUMNS")
+    assert added["epm_staging.business_disposals"][-len(RETAINED_DISPOSAL_COLUMNS):] \
+        == RETAINED_DISPOSAL_COLUMNS
+    assert added["epm_gold.consolidation_groups"][-len(RETAINED_GROUP_COLUMNS):] \
+        == RETAINED_GROUP_COLUMNS
+
+
+def test_field_maps_carry_the_retained_interest_fields_to_the_same_names():
+    disposal_map = _class_literal(DISPOSAL_CTRL, "BusinessDisposal", "CH_FIELD_MAP")
+    for col, _typ in RETAINED_DISPOSAL_COLUMNS:
+        assert disposal_map.get(col) == col, (col, disposal_map)
+    group_map = _class_literal(GROUP_CTRL, "ConsolidationGroup", "CH_FIELD_MAP")
+    for col, _typ in RETAINED_GROUP_COLUMNS:
+        assert group_map.get(col) == col, (col, group_map)
+    assert list(group_map)[-1] == "retained_interest_account", list(group_map)[-3:]

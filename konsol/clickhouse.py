@@ -771,7 +771,8 @@ _REFERENCE_TABLE_DDL = {
         "disposal_gain_loss_account String DEFAULT '', disposal_proceeds_account String DEFAULT '', "
         "goodwill_amortisation_expense_account String DEFAULT '', "
         "acquisition_costs_account String DEFAULT '', partial_period_treatment String DEFAULT '', "
-        "exit_gain_loss_account String DEFAULT '', budget_exit_treatment String DEFAULT '') "
+        "exit_gain_loss_account String DEFAULT '', budget_exit_treatment String DEFAULT '', "
+        "retained_interest_account String DEFAULT '') "
         "ENGINE = MergeTree ORDER BY (consolidation_group, data_area_id)"
     ),
     # konsol#159: the intercompany flag on the group chart (decision 3). One row
@@ -1063,7 +1064,9 @@ _REFERENCE_TABLE_DDL = {
         "(name String, consolidation_group String, disposed_entity String, "
         "disposal_date Date, share_disposed_pct Float64, "
         "retained_interest_pct Float64, proceeds_currency String, "
-        "total_proceeds Float64, ownership_period String) "
+        "total_proceeds Float64, ownership_period String, "
+        "retained_interest_fair_value Float64 DEFAULT 0, retained_interest_currency String DEFAULT '', "
+        "retained_interest_method String DEFAULT '', retained_ownership_period String DEFAULT '') "
         "ENGINE = MergeTree ORDER BY name"
     ),
     "epm_staging.business_disposal_proceeds": (
@@ -1294,6 +1297,15 @@ _ADDED_COLUMNS = {
         ("exit_gain_loss_account", "String DEFAULT ''"),
         # konsol#552: how the budget treats an exit inside a budget year. Last.
         ("budget_exit_treatment", "String DEFAULT ''"),
+        # konsolidat#310 S1: the account a retained interest is carried in. Last.
+        ("retained_interest_account", "String DEFAULT ''"),
+    ],
+    # konsolidat#310 S1: the retained interest a disposal keeps. Last.
+    "epm_staging.business_disposals": [
+        ("retained_interest_fair_value", "Float64 DEFAULT 0"),
+        ("retained_interest_currency", "String DEFAULT ''"),
+        ("retained_interest_method", "String DEFAULT ''"),
+        ("retained_ownership_period", "String DEFAULT ''"),
     ],
     # konsol#204: the NCI measurement a deal was measured under and, under the
     # full method, the minority's declared fair value

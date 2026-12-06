@@ -1221,7 +1221,9 @@ def test_field_maps_follow_the_ddl_column_order():
     assert M.BusinessDisposal.CH_TABLE == HEADER_TABLE
     assert tuple(M.BusinessDisposal.CH_FIELD_MAP) == (
         "name", "consolidation_group", "disposed_entity", "disposal_date", "share_disposed_pct",
-        "retained_interest_pct", "proceeds_currency", "total_proceeds", "ownership_period")
+        "retained_interest_pct", "proceeds_currency", "total_proceeds", "ownership_period",
+        "retained_interest_fair_value", "retained_interest_currency", "retained_interest_method",
+        "retained_ownership_period")
     child = M.BusinessDisposal.CHILD_CONTROLLERS[CHILD_NAME]
     assert child.CH_TABLE == CHILD_TABLE
     assert tuple(child.CH_FIELD_MAP) == ("parent", "idx", "component", "amount", "currency",

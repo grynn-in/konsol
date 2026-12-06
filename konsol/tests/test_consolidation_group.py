@@ -39,6 +39,8 @@ NEW_COLUMNS = (
     # konsol#552 budget_exit_treatment last. retained_interest_account (konsolidat#310, S3)
     # has no warehouse column yet: S1 adds it, and this tuple then ends with it.
     "partial_period_treatment", "exit_gain_loss_account", "budget_exit_treatment",
+    # konsolidat#310 S1: the account a retained interest is carried in; last.
+    "retained_interest_account",
 )
 
 SELECT_OPTIONS = {
@@ -565,18 +567,18 @@ def test_partial_period_treatment_has_no_default_and_says_what_each_value_does()
         assert text in desc, text
 
 
-def test_partial_period_treatment_is_the_third_to_last_warehouse_column():
-    assert NEW_COLUMNS[-3] == "partial_period_treatment"
-    assert _ddl_columns("epm_gold.consolidation_groups")[-3] == "partial_period_treatment"
+def test_partial_period_treatment_is_the_fourth_to_last_warehouse_column():
+    assert NEW_COLUMNS[-4] == "partial_period_treatment"
+    assert _ddl_columns("epm_gold.consolidation_groups")[-4] == "partial_period_treatment"
     assert _source().count('"partial_period_treatment": "partial_period_treatment"') == 1
 
 
-def test_exit_gain_loss_account_is_declared_optional_and_the_second_to_last_warehouse_column():
+def test_exit_gain_loss_account_is_declared_optional_and_the_third_to_last_warehouse_column():
     """konsolidat#335: the account an Ownership Period's bare end posts to. Not
     reqd here (konsol#K2 adds the conditional requirement); may equal the
     disposal account."""
-    assert NEW_COLUMNS[-2] == "exit_gain_loss_account"
-    assert _ddl_columns("epm_gold.consolidation_groups")[-2] == "exit_gain_loss_account"
+    assert NEW_COLUMNS[-3] == "exit_gain_loss_account"
+    assert _ddl_columns("epm_gold.consolidation_groups")[-3] == "exit_gain_loss_account"
     assert _source().count('"exit_gain_loss_account": "exit_gain_loss_account"') == 1
     assert P.ACCOUNT_FIELDS[-2] == "exit_gain_loss_account"  # retained_interest_account follows (S3)
     assert P.LABELS["exit_gain_loss_account"] == "Exit Gain/Loss Account"
@@ -627,9 +629,10 @@ def test_save_refuses_as_approved_scope_line_by_its_sentence():
 
 
 def test_budget_exit_treatment_is_the_last_warehouse_column():
-    """konsol#552 K3: last in the column map, the DDL and _ADDED_COLUMNS."""
-    assert NEW_COLUMNS[-1] == "budget_exit_treatment"
-    assert _ddl_columns("epm_gold.consolidation_groups")[-1] == "budget_exit_treatment"
+    """konsol#552 K3: last in the column map, the DDL and _ADDED_COLUMNS until
+    konsolidat#310 S1 appended retained_interest_account after it."""
+    assert NEW_COLUMNS[-2] == "budget_exit_treatment"
+    assert _ddl_columns("epm_gold.consolidation_groups")[-2] == "budget_exit_treatment"
     assert _source().count('"budget_exit_treatment": "budget_exit_treatment"') == 1
 
 

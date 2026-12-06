@@ -112,6 +112,11 @@ class BusinessDisposal(Document):
         "proceeds_currency": "proceeds_currency",
         "total_proceeds": "total_proceeds",
         "ownership_period": "ownership_period",
+        # konsolidat#310 S1: the retained interest a disposal keeps; last.
+        "retained_interest_fair_value": "retained_interest_fair_value",
+        "retained_interest_currency": "retained_interest_currency",
+        "retained_interest_method": "retained_interest_method",
+        "retained_ownership_period": "retained_ownership_period",
     }
     #: child doctype -> its controller (CH_TABLE / CH_FIELD_MAP): the child
     #: table is its own doctype in the warehouse, keyed (parent, idx).

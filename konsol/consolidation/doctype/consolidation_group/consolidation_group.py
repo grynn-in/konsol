@@ -96,6 +96,8 @@ class ConsolidationGroup(NestedSet):
         "exit_gain_loss_account": "exit_gain_loss_account",
         # konsol#552: how the budget treats an exit inside a budget year; last.
         "budget_exit_treatment": "budget_exit_treatment",
+        # konsolidat#310 S1: the account a retained interest is carried in; last.
+        "retained_interest_account": "retained_interest_account",
     }
 
     # PRD-8 / F2: the link closure, computed by a path walk over the links.

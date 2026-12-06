@@ -444,7 +444,8 @@ def test_the_group_root_carries_its_policy_and_declared_accounts():
         "disposal_gain_loss_account String DEFAULT '', disposal_proceeds_account String DEFAULT '', "
         "goodwill_amortisation_expense_account String DEFAULT '', "
         "acquisition_costs_account String DEFAULT '', partial_period_treatment String DEFAULT '', "
-        "exit_gain_loss_account String DEFAULT '', budget_exit_treatment String DEFAULT '') "
+        "exit_gain_loss_account String DEFAULT '', budget_exit_treatment String DEFAULT '', "
+        "retained_interest_account String DEFAULT '') "
         "ENGINE = MergeTree ORDER BY (consolidation_group, data_area_id)")
     assert m._ADDED_COLUMNS[table] == [
         ("ic_difference_account", "String DEFAULT ''"),
@@ -469,6 +470,7 @@ def test_the_group_root_carries_its_policy_and_declared_accounts():
         ("partial_period_treatment", "String DEFAULT ''"),
         ("exit_gain_loss_account", "String DEFAULT ''"),
         ("budget_exit_treatment", "String DEFAULT ''"),
+        ("retained_interest_account", "String DEFAULT ''"),
     ]
 
 
@@ -593,7 +595,9 @@ def test_business_disposals_table_is_created_on_migrate():
         "(name String, consolidation_group String, disposed_entity String, "
         "disposal_date Date, share_disposed_pct Float64, "
         "retained_interest_pct Float64, proceeds_currency String, "
-        "total_proceeds Float64, ownership_period String) "
+        "total_proceeds Float64, ownership_period String, "
+        "retained_interest_fair_value Float64 DEFAULT 0, retained_interest_currency String DEFAULT '', "
+        "retained_interest_method String DEFAULT '', retained_ownership_period String DEFAULT '') "
         "ENGINE = MergeTree ORDER BY name")
 
 
