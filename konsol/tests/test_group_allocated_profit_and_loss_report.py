@@ -535,14 +535,15 @@ def test_opens_with_a_literal_only_for_and_writes_nothing():
     first = body[0]
     assert isinstance(first, ast.Expr) and isinstance(first.value, ast.Call)
     assert ast.unparse(first.value.func) == "frappe.only_for"
-    assert set(ast.literal_eval(first.value.args[0])) == ROLES | {"System Manager"}
+    # review m6: only_for admits exactly the JSON's roles (System Manager cannot report on Scenario)
+    assert set(ast.literal_eval(first.value.args[0])) == ROLES
     for write in (".insert(", ".save(", ".submit(", ".cancel(", "db.set_value", "db.commit",
                   "frappe.enqueue", "delete_doc", "db.sql", "clickhouse.execute"):
         assert write not in source, write
     assert "`" not in re.sub(r'"""[\s\S]*?"""', "", source)
     site = _Site()
     site.run(SLICE)
-    assert site.only_for and set(site.only_for[0]) == ROLES | {"System Manager"}
+    assert site.only_for and set(site.only_for[0]) == ROLES
 
 
 # ── the Desk wiring ─────────────────────────────────────────────────────────
@@ -554,7 +555,7 @@ def test_report_json():
     assert r["report_type"] == "Script Report" and r["is_standard"] == "Yes" and r["module"] == "EPM"
     assert r["ref_doctype"] == "Scenario"
     # review m6: the JSON grants the same roles frappe.only_for admits
-    assert {x["role"] for x in r["roles"]} == ROLES | {"System Manager"}
+    assert {x["role"] for x in r["roles"]} == ROLES
     assert r.get("add_total_row", 0) == 0
     assert os.path.exists(os.path.join(REPORT_DIR, "__init__.py"))
 

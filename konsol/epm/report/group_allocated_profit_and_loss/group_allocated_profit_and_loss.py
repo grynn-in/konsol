@@ -23,11 +23,21 @@ What the message adds, because a group figure must say what it holds:
 
 - the entities in the view, each with the consolidation method, the share and
   the rate(s) the consolidated trial balance applied;
-- the allocated entities of the slice that are NOT in the view, each with the
-  reason read from the allocated P&L and ``gold_entity_ownership``: held at
-  equity, not consolidated, outside the ownership window, ownership chain
-  unresolved, in no consolidation group for the period. The warehouse lists
-  the same slices (``assert_cost_allocation_group_pnl_excluded_named``).
+- the allocated entities of the slice that are NOT in the view, per period of
+  the range and each with that period's reason, read from the allocated P&L
+  and ``gold_entity_ownership``: outside the ownership window, ownership chain
+  unresolved, held at equity, not consolidated, in no consolidation group for
+  the period; and "consolidation not built for this period" for an entity the
+  ownership consolidates in full or proportionally that the consolidated
+  trial balance holds no row for (review m1: that is a build gap, not an
+  ownership verdict). The warehouse lists the same slices
+  (``assert_cost_allocation_group_pnl_excluded_named``,
+  ``assert_cost_allocation_group_pnl_entity_resolved``). Over a Year to Date
+  range an entity is named for each period it is missing, with that period's
+  reason (review m2): one verdict is never spread over the range.
+- an entity bought or sold mid-period under Pro-rate by days is carried at the
+  fraction of the period the group held it (the view's ``period_fraction``,
+  the deal journals' fraction), and the entity line says so.
 
 Scope: a group figure mixes entities, so a user with assigned entities
 (``allowed_entity_codes`` not None, an empty set included) is refused and
@@ -125,38 +135,48 @@ def entities_query(filters, dimension):
     where, params = _slice_where(filters, dimension)
     sql = (
         "SELECT data_area_id, any(consolidation_method) AS method, any(group_share) AS share, "
-        "any(currency) AS entity_currency, arraySort(groupUniqArray(translation_rate)) AS rates "
+        "any(currency) AS entity_currency, arraySort(groupUniqArray(translation_rate)) AS rates, "
+        "min(period_fraction) AS fraction "
         "FROM %s WHERE %s GROUP BY data_area_id ORDER BY data_area_id" % (_TABLE, where)
     )
     return sql, params
 
 
 def excluded_query(filters, dimension):
-    """The allocated entities of the slice that are not in the view, with the
-    reason, from the allocated P&L and the ownership of the group. A LEFT JOIN
-    miss reads known = 0 (join_use_nulls=0 fills the defaults), which is the
-    'in no group' case; the warehouse test
-    assert_cost_allocation_group_pnl_excluded_named lists the same slices."""
+    """The allocated (entity, period) pairs of the slice that are not in the
+    view, each with that period's reason, from the allocated P&L and the
+    ownership of the group. Keyed per period (review m2): ownership is a
+    per-period fact, so a Year to Date range names an entity for each period
+    it is missing. A LEFT JOIN miss reads known = 0 (join_use_nulls=0 fills the
+    defaults), which is the 'in no group' case. The reasons are tested in the
+    warehouse's order (outside window, chain unresolved, equity, none): the
+    resolution writes method none on a row outside the window, so the cause
+    comes first. The else arm is an entity consolidated in full or
+    proportionally with a complete chain that the view lacks: the CTB holds
+    no row for it, so the consolidation is not built for the period (review
+    m1). assert_cost_allocation_group_pnl_excluded_named and
+    assert_cost_allocation_group_pnl_entity_resolved list the same slices."""
     where, params = _slice_where(filters, dimension)
     op = _period_op(filters)
     sql = (
-        "SELECT a.data_area_id AS entity, "
+        "SELECT a.data_area_id AS entity, a.fiscal_period AS fiscal_period, "
         "multiIf(o.known = 0, 'in no consolidation group for the period', "
         "o.outside = 1, 'outside the ownership window', "
+        "o.chain = 0, 'ownership chain unresolved', "
         "o.method = 'equity', 'held at equity', "
         "o.method = 'none', 'not consolidated', "
-        "o.chain = 0, 'ownership chain unresolved', "
-        "'not consolidated') AS reason "
-        "FROM (SELECT DISTINCT data_area_id FROM %(pnl)s WHERE scenario_id = {scenario:String} "
+        "'consolidation not built for this period') AS reason "
+        "FROM (SELECT DISTINCT data_area_id, fiscal_period FROM %(pnl)s WHERE scenario_id = {scenario:String} "
         "AND fiscal_year = {fiscal_year:UInt16} AND fiscal_period %(op)s {fiscal_period:UInt8} "
         "AND allocation_dimension = {dimension:String}) AS a "
-        "LEFT JOIN (SELECT data_area_id, 1 AS known, any(consolidation_method) AS method, "
+        "LEFT JOIN (SELECT data_area_id, fiscal_period, 1 AS known, any(consolidation_method) AS method, "
         "max(outside_ownership_window) AS outside, min(has_complete_chain) AS chain FROM %(own)s "
         "WHERE consolidation_group = {group:String} AND fiscal_year = {fiscal_year:UInt16} "
-        "AND fiscal_period %(op)s {fiscal_period:UInt8} GROUP BY data_area_id) AS o "
-        "ON o.data_area_id = a.data_area_id "
-        "WHERE a.data_area_id NOT IN (SELECT DISTINCT data_area_id FROM %(table)s WHERE %(where)s) "
-        "ORDER BY entity"
+        "AND fiscal_period %(op)s {fiscal_period:UInt8} GROUP BY data_area_id, fiscal_period) AS o "
+        "ON o.data_area_id = a.data_area_id AND o.fiscal_period = a.fiscal_period "
+        "WHERE (a.data_area_id, a.fiscal_period) NOT IN "
+        "(SELECT DISTINCT data_area_id, fiscal_period FROM %(table)s WHERE %(where)s) "
+        "ORDER BY entity, fiscal_period"
         % {"pnl": _PNL, "own": _OWNERSHIP, "table": _TABLE, "where": where, "op": op}
     )
     return sql, params
@@ -185,7 +205,9 @@ def _slice_text(filters):
 
 
 def execute(filters=None):
-    frappe.only_for(("EPM Admin", "EPM Analyst", "EPM User", "System Manager"))
+    # the JSON's roles exactly (review m6): System Manager has no report permission on
+    # Scenario, so Frappe refuses it before this line; listing it here was dead
+    frappe.only_for(("EPM Admin", "EPM Analyst", "EPM User"))
     filters = frappe._dict(filters or {})
     filters.year_to_date = int(filters.get("year_to_date") or 0)
     if any(not filters.get(f) for f in REQUIRED):
@@ -245,8 +267,29 @@ def _rates(rates):
 
 
 def _entity_text(e):
-    return "%s (%s, %s, %s at %s)" % (e["data_area_id"], e["method"], _pct(e["share"]),
-                                       e.get("entity_currency") or "?", _rates(e.get("rates")))
+    text = "%s (%s, %s, %s at %s" % (e["data_area_id"], e["method"], _pct(e["share"]),
+                                     e.get("entity_currency") or "?", _rates(e.get("rates")))
+    fraction = e.get("fraction")
+    if fraction is not None and float(fraction) < 1:
+        text += ", %s of a deal period held (pro-rated by days)" % _pct(fraction)
+    return text + ")"
+
+
+def _excluded_text(excluded, year_to_date):
+    """One entry per entity; over a range, each missing period with its own
+    reason: 'ZZE2 (P2: outside the ownership window)'."""
+    by_entity = {}
+    for e in excluded:
+        by_entity.setdefault(e["entity"], []).append(e)
+    parts = []
+    for entity, rows in by_entity.items():
+        if year_to_date:
+            parts.append("%s (%s)" % (entity, "; ".join(
+                "P%s: %s" % (int(r["fiscal_period"]), r["reason"])
+                for r in sorted(rows, key=lambda r: int(r["fiscal_period"])))))
+        else:
+            parts.append("%s (%s)" % (entity, "; ".join(dict.fromkeys(r["reason"] for r in rows))))
+    return "; ".join(parts)
 
 
 def _messages(filters, dimension_label, total, total_profit, runs, currencies, balance_sheet, raw,
@@ -276,7 +319,7 @@ def _messages(filters, dimension_label, total, total_profit, runs, currencies, b
     if entities:
         parts.append("Entities in this view: %s." % "; ".join(_entity_text(e) for e in entities))
     if excluded:
-        parts.append("Not in this view: %s." % "; ".join("%s (%s)" % (e["entity"], e["reason"]) for e in excluded))
+        parts.append("Not in this view: %s." % _excluded_text(excluded, filters.year_to_date))
     else:
         parts.append("Every allocated entity of the slice is in this view.")
     if filters.year_to_date:

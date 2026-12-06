@@ -19,7 +19,10 @@ so an existing site gets the Dataset here.
 - The Measure aggregation cache is cleared so the measures resolve at once.
 
 Idempotent: a second run finds every row there. Nothing commits here; the
-migrate run does.
+migrate run does. patches.txt has no post_model_sync section, so on a site from
+before the Dataset or Measure doctype the patch runs before the table exists:
+it says so in one line and does nothing, and after_migrate's defaults seed the
+row (review m7).
 """
 import json
 import os
@@ -38,7 +41,15 @@ def _shipped(filename):
         return {r["name"]: r for r in json.load(fh)}
 
 
+PATCH = "add_allocated_group_pnl_dataset"
+
+
 def execute():
+    for table in ("Dataset", "Measure"):
+        if not frappe.db.table_exists(table):
+            print(f"{PATCH}: skipped, table {table} does not exist yet (it is created by the model sync "
+                  "that follows the patches); the shipped defaults seed the Dataset after migrate.")
+            return
     measures = _shipped("measure.json")
     for name in MEASURES:
         if not frappe.db.exists("Measure", name):
