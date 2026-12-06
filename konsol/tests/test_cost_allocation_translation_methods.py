@@ -20,6 +20,15 @@ Account: the consolidation retranslates a balance sheet account at each
 closing rate (konsolidat#257), so the group view's booked amount on it could
 never tie to the CTB. Refused at the rule set, re-checked at the run.
 
+Round 2, m-d: an Allocation Account declared at the historical rate cannot be
+the Allocation Account either, even when the pool is historical too (so the
+one-method rule is quiet): a historical rate is the tranche the equity
+movement that posted the balance carries, and a Declared Allocation Account no
+trial balance row ever touched has no consolidated row and no tranche, so
+gold_cost_allocation_group_pnl leaves its lines out (rate_source
+'unresolved') and the allocation no longer nets to zero in group currency.
+Same three gates, same report.
+
 Three places refuse, one reports, as konsol#755 did for intercompany accounts:
 the Rule Set at an Active save, the Run at its approval (one FOR UPDATE re-read
 of the chart serves the intercompany rule and this one), and a report-only
@@ -95,6 +104,24 @@ def test_model_refuses_a_balance_sheet_allocation_account():
     assert m.balance_sheet_allocation_account_error("6999", "Profit and Loss") is None
     assert m.balance_sheet_allocation_account_error("6999", "") is None
     assert m.balance_sheet_allocation_account_error(None, "Balance Sheet") is None
+
+
+HISTORICAL = ("Allocation Account 6999 translates at the historical rate (Fx Method). A historical rate is the "
+              "tranche of the equity movement that posted the balance, read back from the consolidated trial "
+              "balance; a Declared Allocation Account no trial balance row ever touched has no consolidated row "
+              "and no tranche, so the group view would have to leave its lines out and the allocation would not "
+              "net to zero in group currency. Declare the account at Average or Closing on the chart, or choose "
+              "an Allocation Account at the pool's method.")
+
+
+def test_model_refuses_a_historical_rate_allocation_account():
+    from konsol import cost_allocation_model as m
+    assert m.historical_allocation_account_error("6999", "historical") == HISTORICAL
+    # the method is read as translation_method reads it
+    assert m.historical_allocation_account_error("6999", " Historical ") == HISTORICAL
+    assert m.historical_allocation_account_error("6999", "average") is None
+    assert m.historical_allocation_account_error("6999", "") is None
+    assert m.historical_allocation_account_error(None, "historical") is None
 
 
 # -- Rule Set: refused at an Active save ------------------------------------------
@@ -221,6 +248,23 @@ def test_rule_set_lists_the_method_and_balance_sheet_problems_in_one_throw():
     assert msg.count("<br>") == 1, msg
 
 
+def test_rule_set_refuses_a_historical_rate_allocation_account_even_against_a_historical_pool():
+    """The one-method rule is quiet (every account historical); the historical rule is not."""
+    chart = {a: {"leaves": [(a, "historical")], "statement_section": "Profit and Loss"}
+             for a in ("6000", "7000", "6999")}
+    m = _rs_module(chart=chart)
+    msg = _refusal(_rs_doc(m))
+    assert msg == HISTORICAL
+
+
+def test_rule_set_lists_the_method_and_historical_problems_in_one_throw():
+    m = _rs_module(chart={"6999": {"leaves": [("6999", "historical")], "statement_section": "Profit and Loss"}})
+    msg = _refusal(_rs_doc(m))
+    assert msg and "translate at different methods" in msg and "Allocation Account 6999 (historical)" in msg
+    assert HISTORICAL in msg
+    assert msg.count("<br>") == 1, msg
+
+
 def test_rule_set_does_not_check_senders_own_accounts_mode():
     """A line stays on its own account, so both legs translate alike whatever the pool mixes."""
     m = _rs_module(chart={"7000": {"leaves": [("7000", "closing")], "statement_section": "Profit and Loss"}})
@@ -320,6 +364,16 @@ def test_run_submit_refuses_an_allocation_account_that_became_balance_sheet():
     assert "Allocation Account 6999 is a Balance Sheet account (Statement Section)." in msg
 
 
+def test_run_submit_refuses_an_allocation_account_that_became_historical():
+    rt, w, m = _k8_world()
+    w.fx_methods.update({"6000": "historical", "6010": "historical", "7000": "historical", "6999": "historical"})
+    msg = rt._refused(_run_with_accounts(rt, m).before_submit)
+    assert msg.startswith("Cost Allocation Run: CAR-00001: rule set ZZ Rules names an Allocation Account at the "
+                          "historical rate. ")
+    assert HISTORICAL in msg
+    assert msg.endswith("Change the rule set or the chart, then recompute the weights.")
+
+
 def test_run_submit_in_senders_own_accounts_mode_checks_no_method():
     rt, w, m = _k8_world()
     w.fx_methods.update({"6000": "average", "6010": "closing", "7000": "historical"})
@@ -397,7 +451,9 @@ _CHART = [{"name": "6000", "lft": 1, "rgt": 6, "is_group": 1, "fx_method": "", "
           {"name": "7000", "lft": 7, "rgt": 8, "is_group": 0, "fx_method": "average", "statement_section": "Profit and Loss"},
           {"name": "6999", "lft": 9, "rgt": 10, "is_group": 0, "fx_method": "", "statement_section": "Profit and Loss"},
           {"name": "6998", "lft": 11, "rgt": 12, "is_group": 0, "fx_method": "average", "statement_section": "Profit and Loss"},
-          {"name": "1500", "lft": 13, "rgt": 14, "is_group": 0, "fx_method": "average", "statement_section": "Balance Sheet"}]
+          {"name": "1500", "lft": 13, "rgt": 14, "is_group": 0, "fx_method": "average", "statement_section": "Balance Sheet"},
+          {"name": "6996", "lft": 15, "rgt": 16, "is_group": 0, "fx_method": "historical", "statement_section": "Profit and Loss"},
+          {"name": "6997", "lft": 17, "rgt": 18, "is_group": 0, "fx_method": "historical", "statement_section": "Profit and Loss"}]
 
 
 def _site(**over):
@@ -412,12 +468,15 @@ def _site(**over):
              "receiver_account_mode": "Sender's Own Accounts", "allocation_account": None},
             {"name": "CARS-00004", "rule_set_name": "ZZ Balance Sheet", "status": "Inactive",
              "receiver_account_mode": "Declared Allocation Account", "allocation_account": "1500"},
+            {"name": "CARS-00005", "rule_set_name": "ZZ Historical", "status": "Active",
+             "receiver_account_mode": "Declared Allocation Account", "allocation_account": "6997"},
         ],
         "Cost Allocation Rule Set Account": [
             {"parent": "CARS-00001", "main_account": "6000"},
             {"parent": "CARS-00002", "main_account": "7000"},
             {"parent": "CARS-00003", "main_account": "7000"},
             {"parent": "CARS-00004", "main_account": "7000"},
+            {"parent": "CARS-00005", "main_account": "6996"},
         ],
         "Cost Allocation Run": [
             {"name": "CAR-00001", "rule_set": "CARS-00001", "docstatus": 1,
@@ -426,12 +485,15 @@ def _site(**over):
              "receiver_account_mode": "Declared Allocation Account", "allocation_account": "6998"},
             {"name": "CAR-00004", "rule_set": "CARS-00004", "docstatus": 0,
              "receiver_account_mode": "Declared Allocation Account", "allocation_account": "1500"},
+            {"name": "CAR-00005", "rule_set": "CARS-00005", "docstatus": 1,
+             "receiver_account_mode": "Declared Allocation Account", "allocation_account": "6997"},
         ],
         "Cost Allocation Run Account": [
             {"parent": "CAR-00001", "main_account": "6010", "declared_account": "6000"},
             {"parent": "CAR-00001", "main_account": "6020", "declared_account": "6000"},
             {"parent": "CAR-00002", "main_account": "7000", "declared_account": "7000"},
             {"parent": "CAR-00004", "main_account": "7000", "declared_account": "7000"},
+            {"parent": "CAR-00005", "main_account": "6996", "declared_account": "6996"},
         ],
     }
     site.update(over)
@@ -449,12 +511,17 @@ def test_patch_names_each_rule_set_and_approved_run_the_gates_would_refuse_and_c
             "different methods: 6010 (average), 6020 (average) under 6000; Allocation Account 6999 "
             "(closing, no Fx Method declared)." in message)
     assert "CARS-00004 (ZZ Balance Sheet, Inactive): Allocation Account 1500 is a Balance Sheet account" in message
+    # round 2, m-d: a historical pool and allocation account pass the one-method rule and are named here
+    assert ("CARS-00005 (ZZ Historical, Active): Allocation Account 6997 translates at the historical rate "
+            "(Fx Method)." in message)
     assert "CARS-00002" not in message and "CARS-00003" not in message
     # approved runs only: the draft CAR-00004 is refused at its own submit
     assert "CAR-00001 (rule set CARS-00001): Cost Pool Accounts and the Allocation Account translate" in message
+    assert "CAR-00005 (rule set CARS-00005): Allocation Account 6997 translates at the historical rate" in message
     assert "CAR-00002" not in message and "CAR-00004" not in message
     assert "Nothing was changed" in message
-    assert "2 rule set(s)" in message and "1 approved run(s)" in message
+    assert "3 rule set(s)" in message and "2 approved run(s)" in message
+    assert "onto a Balance Sheet account, or onto an account at the historical rate" in message
 
 
 def test_patch_returns_early_when_a_table_or_column_is_missing():
@@ -481,7 +548,7 @@ def test_patch_is_quiet_when_every_rule_set_translates_at_one_method():
     assert log.logged == [] and log.writes == []
     assert log.printed == ["report_mixed_translation_methods_in_allocation_rules: every cost allocation "
                            "rule set and approved run moves cost between accounts of one translation "
-                           "method, onto a Profit and Loss account."]
+                           "method, onto a Profit and Loss account at the average or closing rate."]
 
 
 # -- Handbook -----------------------------------------------------------------------
@@ -492,3 +559,7 @@ def test_handbook_group_view_section_states_the_one_method_rule():
     section = text.split("## The group view", 1)[1].split("\n## ", 1)[0]
     assert "IAS 21" in section and "Fx Method" in section
     assert "refuse" in section.lower() and "Balance Sheet" in section
+    # round 2, m-d: the historical-rate allocation account is named as refused
+    assert "historical" in section.lower()
+    # round 2, m-c: the close identity is qualified as in the core
+    assert "pro-rated deal period" in section and "share change" in section
