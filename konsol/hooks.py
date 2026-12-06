@@ -45,6 +45,12 @@ fixtures = [
     "Pipeline",
 ]
 
+# Before migrate — konsol#470 option D (Deepak Pai, 27 Nov 2026), TEMPORARY:
+# refuse the migrate when Frappe's cached module map lacks a konsol module
+# (frappe/frappe#44902, fixed in Frappe 16.60.0, where the guard is a no-op).
+# Remove with konsol/module_map_guard.py once every stack is >= 16.60.0.
+before_migrate = ["konsol.module_map_guard.refuse_stale_module_map"]
+
 # After migrate — create EPM roles
 # Fresh installs never run after_migrate, so the role and workflow installers
 # are here too. Roles first: a workflow transition links to its role.
