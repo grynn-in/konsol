@@ -71,6 +71,11 @@ _TABLE = "epm_gold.gold_cost_allocation_group_pnl"
 _PNL = "epm_gold.gold_cost_allocation_pnl"
 _OWNERSHIP = "epm_gold.gold_entity_ownership"
 
+#: the tolerance assert_cost_allocation_group_pnl_conserved accepts (konsolidat
+#: materiality_floor()): the translated lines are Float64 products, so a
+#: conserved allocation leaves noise near 1e-14 (live test CA-GV, 6 Dec 2026)
+CONSERVED_FLOOR = 0.005
+
 REQUIRED = ("consolidation_group", "scenario", "fiscal_year", "fiscal_period")
 
 NOT_BUILT = ("The group allocated profit and loss model has not been built yet: run the warehouse build, "
@@ -302,7 +307,7 @@ def _messages(filters, dimension_label, total, total_profit, runs, currencies, b
         parts.append("No approved run allocates FY%s %s: Booked is shown as is (Allocated 0, After = "
                      "Booked). An approved run's lines appear after the next warehouse build."
                      % (year, _periods_text(in_range)))
-    elif total["allocated"] == 0:
+    elif abs(float(total["allocated"])) < CONSERVED_FLOOR:
         parts.append("Total Allocated 0.00: the allocation conserved the group's cost (Total After %s = "
                      "Total Booked %s)." % (_money(total["after"]), _money(total["booked"])))
     else:
