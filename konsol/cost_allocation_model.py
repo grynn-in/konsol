@@ -225,6 +225,93 @@ def intercompany_account_errors(pool, allocation_account=None):
     return errs
 
 
+#: konsol#757 review M3: why every account an allocation moves cost on must
+#: translate at one method. IAS 21; the line the year-end close follows
+#: (konsolidat#259-1: the close moves translated amounts and leaves no CTA).
+TRANSLATION_ONE_METHOD = (
+    "An allocation reclassifies amounts the consolidation has already translated, so it must "
+    "create no exchange difference (IAS 21; the rule the year-end close follows, konsolidat#259-1): "
+    "every account it moves cost on must translate at one method.")
+
+
+def translation_method(fx_method):
+    """The method a Main Account translates at: its fx_method, lower-cased;
+    blank is 'closing', the consolidation core's rule for an undeclared account."""
+    return (fx_method or "").strip().lower() or "closing"
+
+
+def _method_text(account, fx_method):
+    method = translation_method(fx_method)
+    if not (fx_method or "").strip():
+        return "%s (%s, no Fx Method declared)" % (account, method)
+    return "%s (%s)" % (account, method)
+
+
+def translation_method_errors(pool, allocation_account, allocation_fx_method):
+    """One message naming every account and its method when the Cost Pool
+    Accounts and the Declared Allocation Account do not all translate at one
+    method; [] when they do, or when there is no Declared Allocation Account
+    (under Sender's Own Accounts a line stays on its account and both legs
+    translate alike) (konsol#757 review M3).
+
+    ``pool``: {declared Cost Pool Account: [(posting account, fx_method), ...]}
+    in declaration order; a posting account names itself, a heading lists the
+    posting accounts under it. ``allocation_fx_method`` is the Allocation
+    Account's fx_method as the chart holds it (blank counts as closing).
+    """
+    if not allocation_account:
+        return []
+    methods = {translation_method(allocation_fx_method)}
+    parts = []
+    for declared, leaves in pool.items():
+        leaves = list(leaves)
+        methods.update(translation_method(m) for _a, m in leaves)
+        if len(leaves) == 1 and leaves[0][0] == declared:
+            parts.append(_method_text(declared, leaves[0][1]))
+        elif leaves:
+            parts.append("%s under %s" % (", ".join(_method_text(a, m) for a, m in leaves), declared))
+    if len(methods) <= 1:
+        return []
+    parts.append("Allocation Account " + _method_text(allocation_account, allocation_fx_method))
+    return ["Cost Pool Accounts and the Allocation Account translate at different methods: %s. %s "
+            "Declare one Fx Method for them on the chart, or choose an Allocation Account at the pool's method."
+            % ("; ".join(parts), TRANSLATION_ONE_METHOD)]
+
+
+def balance_sheet_allocation_account_error(allocation_account, statement_section):
+    """The message when the Declared Allocation Account is a Balance Sheet
+    account (Main Account.statement_section), else None (konsol#757 review m5):
+    the consolidation retranslates a balance sheet account at each closing
+    rate, so the group view's booked amount on it could never tie to the CTB."""
+    if not allocation_account or statement_section != "Balance Sheet":
+        return None
+    return ("Allocation Account %s is a Balance Sheet account (Statement Section). An allocation moves "
+            "profit-and-loss cost, and the consolidation retranslates a balance sheet account at each closing "
+            "rate (konsolidat#257), so the group view could never tie it to the consolidated trial balance. "
+            "Choose a Profit and Loss account." % allocation_account)
+
+
+def historical_allocation_account_error(allocation_account, allocation_fx_method):
+    """The message when the Declared Allocation Account translates at the
+    historical rate (Main Account.fx_method, read as translation_method reads
+    it), else None (konsol#757 review round 2, m-d). A historical rate is the
+    tranche of the equity movement that posted the balance, which the
+    consolidated trial balance carries on the row it translated; a Declared
+    Allocation Account no trial balance row ever touched has no such row, so
+    gold_cost_allocation_group_pnl has no rate for it (rate_source
+    'unresolved'), leaves its lines out, and the allocation no longer nets to
+    zero in group currency. The one-method rule is quiet when the pool is
+    historical too, hence a rule of its own, applied at the same three places."""
+    if not allocation_account or translation_method(allocation_fx_method) != "historical":
+        return None
+    return ("Allocation Account %s translates at the historical rate (Fx Method). A historical rate is the "
+            "tranche of the equity movement that posted the balance, read back from the consolidated trial "
+            "balance; a Declared Allocation Account no trial balance row ever touched has no consolidated row "
+            "and no tranche, so the group view would have to leave its lines out and the allocation would not "
+            "net to zero in group currency. Declare the account at Average or Closing on the chart, or choose "
+            "an Allocation Account at the pool's method." % allocation_account)
+
+
 def build_steps(rules, receivers):
     """Join rules and receivers into Steps ordered by step number.
 

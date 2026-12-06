@@ -127,6 +127,9 @@ def _rs_module(ic_under=None, members=("IT", "HR", "Sales", "Ops")):
         module.asked.append(list(accounts))
         return {a: list(ic_under[a]) for a in accounts if a in (ic_under or {})}
     module._intercompany_under = intercompany_under
+    # konsol#757 M3/m5: every account a posting account at the average rate, in the P&L
+    module._translation_facts_under = lambda accounts: {
+        a: {"leaves": [(a, "average")], "statement_section": "Profit and Loss"} for a in accounts}
     return module
 
 
@@ -299,7 +302,8 @@ def test_run_submit_passes_and_locks_the_accounts_when_none_is_intercompany():
     reads = [(q, v) for q, v in w.sql if "`tabMain Account`" in q]
     assert len(reads) == 1
     q, v = reads[0]
-    assert "FOR UPDATE" in q and "allow_ic = 1" in q
+    # konsol#757: one locked read serves this rule and the translation rules
+    assert "FOR UPDATE" in q and "allow_ic" in q
     assert sorted(v["names"]) == ["6000", "6010", "6999", "7000"]
 
 

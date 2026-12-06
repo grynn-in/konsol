@@ -322,5 +322,36 @@
   "reroute_measure": "",
   "reroute_table": "",
   "reroute_column": ""
+ },
+ {
+  "doctype": "Dataset",
+  "name": "allocated_group_pnl",
+  "fact_name": "allocated_group_pnl",
+  "label": "Allocated P&L (Group Currency)",
+  "source_type": "Budget",
+  "clickhouse_table": "epm_gold.gold_cost_allocation_group_pnl",
+  "dbt_model": "gold_cost_allocation_group_pnl",
+  "scenario_key": "allocated_group_pnl",
+  "has_scenario_id": 1,
+  "has_layer": 0,
+  "status": "Published",
+  "generates_source": 0,
+  "grain": "One row per consolidation group x scenario x entity x fiscal_period x main_account x allocation dimension x member, in the group's currency: each entity's allocated P&L translated at the rate, and carried at the share, that the consolidated trial balance applies to that entity and period (full 100%, proportional at the operator's share; equity and none are not in it). K.EPM's entity argument is the Consolidation Group code (its entities summed): booked_amount, allocated_amount and after_amount = booked + allocated. The member sits in a column named after the site's budget dimension; declare that dimension on this Dataset and mark it required, so a read names it. scenarioId names the actual scenario the runs were built on (konsol#269 option E, final stage)",
+  "default_measure": "after_amount",
+  "fact_measures": [
+   {
+    "measure": "booked_amount"
+   },
+   {
+    "measure": "allocated_amount"
+   },
+   {
+    "measure": "after_amount"
+   }
+  ],
+  "fact_dimensions": [],
+  "reroute_measure": "",
+  "reroute_table": "",
+  "reroute_column": ""
  }
 ]

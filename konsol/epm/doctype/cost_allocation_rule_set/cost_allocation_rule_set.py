@@ -14,6 +14,14 @@ Allocation Account may not be intercompany (Main Account.allow_ic): consolidatio
 eliminates those balances, so the group view would count the allocated cost
 twice. Checked on an Active save; the run re-checks at its approval. An Account
 Set driver is not checked: nothing is posted on its accounts.
+
+konsol#757 review M3 and m5: under Declared Allocation Account mode the Cost
+Pool Accounts (their posting accounts) and the Allocation Account must
+translate at one method (Main Account.fx_method; blank is closing), because an
+allocation reclassifies amounts already translated and must create no exchange
+difference (IAS 21; the year-end close's rule, konsolidat#259-1); and the
+Allocation Account may not be a Balance Sheet account, which the consolidation
+retranslates. Active saves only; the run re-checks both at its approval.
 """
 from fractions import Fraction
 
@@ -69,6 +77,29 @@ def _intercompany_under(accounts):
     return out
 
 
+def _translation_facts_under(accounts):
+    """{declared account: {"leaves": [(posting account, fx_method), ...],
+    "statement_section": the declared account's}} for the named Main Accounts.
+    A posting account answers itself; a heading answers the posting accounts
+    under it in tree order (nested set lft/rgt); an unknown account is left out
+    (the Link check refuses that) (konsol#757 review M3, m5)."""
+    out = {}
+    for acc in accounts:
+        row = frappe.db.get_value("Main Account", acc,
+                                  ["lft", "rgt", "is_group", "fx_method", "statement_section"], as_dict=True)
+        if not row:
+            continue
+        if row.is_group:
+            leaves = frappe.get_all("Main Account",
+                                    filters={"is_group": 0, "lft": [">=", row.lft], "rgt": ["<=", row.rgt]},
+                                    fields=["name", "fx_method"], order_by="lft")
+            out[acc] = {"leaves": [(l.name, l.fx_method) for l in leaves],
+                        "statement_section": row.statement_section}
+        else:
+            out[acc] = {"leaves": [(acc, row.fx_method)], "statement_section": row.statement_section}
+    return out
+
+
 def _rows(table):
     return [r.as_dict() if hasattr(r, "as_dict") else dict(r.__dict__) for r in table or []]
 
@@ -79,8 +110,46 @@ class CostAllocationRuleSet(Document):
         if not errors:
             errors = self._model_errors()
         errors += self._intercompany_errors()
+        errors += self._translation_errors()
         if errors:
             frappe.throw("<br>".join(errors))
+
+    def _translation_errors(self):
+        """konsol#757 review M3, m5 and round 2 m-d: under Declared Allocation
+        Account mode, every posting account of the Cost Pool Accounts and the
+        Allocation Account translate at one method (blank fx_method is
+        closing), the Allocation Account is not a Balance Sheet account, and it
+        does not translate at the historical rate (no trial balance row, no
+        tranche: the group view would have no rate for it). Both legs of an
+        allocation are amounts the consolidation has already translated, so a
+        rate difference between them would be an exchange difference the
+        allocation invents (IAS 21); the warehouse's conserved check names such
+        a slice and both rates, and this refuses it before a run exists.
+        Active saves only, as the intercompany rule: a Draft or Inactive rule
+        set from before this rule stays editable. One chart read for the pool
+        and the allocation account together; Sender's Own Accounts is not
+        checked (a line stays on its account, so both legs translate alike)."""
+        if getattr(self, "status", None) != "Active":
+            return []
+        if getattr(self, "receiver_account_mode", None) != model.DECLARED_ACCOUNT:
+            return []
+        allocation = getattr(self, "allocation_account", None) or None
+        if not allocation:
+            return []
+        pool = [r["main_account"] for r in _rows(getattr(self, "accounts", None)) if r.get("main_account")]
+        asked = list(dict.fromkeys(pool + [allocation]))
+        facts = _translation_facts_under(asked)
+        alloc = facts.get(allocation) or {"leaves": [], "statement_section": ""}
+        alloc_method = alloc["leaves"][0][1] if alloc["leaves"] else ""
+        errors = model.translation_method_errors(
+            {a: facts[a]["leaves"] for a in pool if a in facts}, allocation, alloc_method)
+        bs = model.balance_sheet_allocation_account_error(allocation, alloc.get("statement_section"))
+        if bs:
+            errors.append(bs)
+        hist = model.historical_allocation_account_error(allocation, alloc_method)
+        if hist:
+            errors.append(hist)
+        return errors
 
     def _intercompany_errors(self):
         """konsol#755: a Cost Pool Account (or an account under a pool heading)

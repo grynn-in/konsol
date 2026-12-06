@@ -377,6 +377,9 @@ def _rs_module(state=("Published", 1), members=("A", "B", "C"), drivers=None):
     module._driver_dimensions = lambda names: dict(
         drivers if drivers is not None else {n: "dim_zz" for n in names})
     module._intercompany_under = lambda accounts: {}   # konsol#755: no account is intercompany
+    # konsol#757 M3/m5: every account a posting account at the average rate, in the P&L
+    module._translation_facts_under = lambda accounts: {
+        a: {"leaves": [(a, "average")], "statement_section": "Profit and Loss"} for a in accounts}
     return module
 
 
@@ -507,10 +510,11 @@ def _planning():
         return json.load(f)
 
 
-def test_sidebar_planning_has_allocation_section_with_six_links_in_order():
-    """The four doctypes (K11), then the two reports of konsol#269 option E:
-    Cost Allocation Result (stage A, what an approved run allocated) and
-    Allocated Profit and Loss (stage B, each department's P&L after allocation)."""
+def test_sidebar_planning_has_allocation_section_with_seven_links_in_order():
+    """The four doctypes (K11), then the three reports of konsol#269 option E:
+    Cost Allocation Result (stage A, what an approved run allocated), Allocated
+    Profit and Loss (stage B, each department's P&L after allocation) and Group
+    Allocated Profit and Loss (the final stage, the same across a group)."""
     items = _planning()["items"]
     starts = [i for i, row in enumerate(items)
               if row["type"] == "Section Break" and row["label"] == "Allocation"]
@@ -524,6 +528,7 @@ def test_sidebar_planning_has_allocation_section_with_six_links_in_order():
         ("DocType", "Cost Allocation Run", "Runs"),
         ("Report", "Cost Allocation Result", "Cost Allocation Result"),
         ("Report", "Allocated Profit and Loss", "Allocated Profit and Loss"),
+        ("Report", "Group Allocated Profit and Loss", "Group Allocated Profit and Loss"),
     ], rows
     assert all(row["child"] == 1 and row["is_default_module"] == 1 for row in rows), rows
 

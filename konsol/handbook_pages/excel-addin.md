@@ -39,7 +39,7 @@ Open the add-in's pane (the **Konsolidat** button on the Home ribbon) and sign i
 
 For example, `=K.EPM("E1",2026,3,"4000","","","region=EU")`.
 
-`scenario` is a word that picks what to read: `actuals` (the default), `budget`, `forecast`, `latest_estimate`, `variance`, `consolidated`, `consolidated_budget`, `forecast_accuracy`, `forecast_accuracy_group`, `allocated_pnl` or `cashflow`. The planning words, and which forecast round they read, are explained on the Forecast rounds page. The accuracy words have no error % measure: compute it in the sheet as `forecast_error / ABS(actual_amount)`. The Forecast Accuracy report shows it per row.
+`scenario` is a word that picks what to read: `actuals` (the default), `budget`, `forecast`, `latest_estimate`, `variance`, `consolidated`, `consolidated_budget`, `forecast_accuracy`, `forecast_accuracy_group`, `allocated_pnl`, `allocated_group_pnl` or `cashflow`. The planning words, and which forecast round they read, are explained on the Forecast rounds page. The accuracy words have no error % measure: compute it in the sheet as `forecast_error / ABS(actual_amount)`. The Forecast Accuracy report shows it per row.
 
 An actuals read of a period with no trial balance shows `#N/A` with the message "No trial balance for …". A loaded period where the account has no balance shows 0. A range such as Q1 reads if at least one of its periods is loaded. A malformed argument shows `#VALUE!` with the reason.
 
@@ -104,6 +104,12 @@ A node of a Reporting Hierarchy built on the allocation dimension reads the same
 ```
 
 The hierarchy must be built on an in_budget dimension (the allocation dimensions are the budget dimensions); a tree on any other dimension is refused by name. A blank `scenarioId` is refused here too, and so is `department=...` given beside a node of the department tree. The rollup is rebuilt when a Cost Allocation Run is approved, and after any other completed build while a run is approved, so a node follows a published tree once the reporting build that publish requests has finished; a department the tree does not hold reaches no node, and the warehouse's allocation checks name it.
+
+With `scenario` set to `allocated_group_pnl`, the cell reads the same department's figure for a whole consolidation group, in the group's currency: each entity's allocated P&L translated at the rate, and carried at the share, that the consolidated trial balance applies to it (the Group Allocated Profit and Loss report shows the same numbers and names the entities in and out of the view). The entity argument is the Consolidation Group code, as for `forecast_accuracy_group`; an entity code there is refused by name. The same three measures apply, and the dimension is declared on the `allocated_group_pnl` Dataset and marked **Required** in the same way:
+
+```
+=K.EPM("GROUP", 2026, 3, "6000", "", "allocated_group_pnl", "department=Sales")
+```
 
 ## Reports
 
