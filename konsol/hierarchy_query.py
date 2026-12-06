@@ -26,6 +26,9 @@ HIERARCHY_SCENARIO_CONFIG = {
         "measures": {"period_amount", "annual_amount"},
         "has_scenario_id": True,
         "has_layer": True,
+        # The hierarchy's axis must be an in_budget dimension: the rollup
+        # carries only those (validate_hierarchy_read).
+        "in_budget_axis": True,
         # The rollup holds forecast scenarios too, every approved round side
         # by side. A budget read refuses a forecast id (konsol#348 S6 review
         # B1) and, naming none, reads the year's one active budget scenario,
@@ -44,6 +47,7 @@ HIERARCHY_SCENARIO_CONFIG = {
         "measures": {"period_amount", "annual_amount"},
         "has_scenario_id": True,
         "has_layer": True,
+        "in_budget_axis": True,
         # The view is empty for a (scenario, year) with no declaration: the
         # read refuses it by name rather than read 0 (S6 review m2).
         "needs_current_forecast": True,
@@ -57,8 +61,71 @@ HIERARCHY_SCENARIO_CONFIG = {
         "has_scenario_id": True,
         "scenario_column": "budget_scenario_id",
         "needs_budget_scenario": True,
+        "in_budget_axis": True,
+    },
+    # konsol#657 option A (5 Dec 2026, under the standing rule: product,
+    # configurable, not opinionated; not Deepak Pai's own pick): the allocated
+    # P&L (konsol#269 option E, stage C) rolled up to reporting hierarchy
+    # nodes, konsolidat's gold_cost_allocation_pnl_at_hierarchy_node, built
+    # as the budget rollup is: the tree resolved per period end_date, leaves
+    # joined only where the hierarchy's dimension IS the slice's
+    # allocation_dimension, so a slice allocated on another dimension never
+    # lands on a node. Entity currency, grouped by currency, no layer.
+    "allocated_pnl": {
+        "table": "epm_gold.gold_cost_allocation_pnl_at_hierarchy_node",
+        "measures": {"booked_amount", "allocated_amount", "after_amount"},
+        "has_scenario_id": True,
+        # The allocation dimensions are the budget dimensions
+        # (get_budget_dimensions), so the axis rule is budget's.
+        "in_budget_axis": True,
+        # One set of rows per scenario (the actual and the budget runs) and no
+        # rule that picks one when the read names none: a blank scenario_id
+        # would add them together, so it is refused, as the flat read refuses
+        # it (api._scenario_needed_error, PR #656 review B2).
+        "needs_scenario_id": True,
+        # Entity currency, and a wildcard read groups without data_area_id: two
+        # entities in two currencies would be added together. The read asks
+        # the rollup which currencies the cell spans and refuses more than one,
+        # naming them (konsol#657 review MAJOR 3). Budget, forecast and
+        # variance have the same gap, filed as konsol#751, not changed here.
+        "one_currency": True,
     },
 }
+
+
+def currencies_error(sc, node, currencies, entity):
+    """Why a hierarchy read of ``sc`` at ``node`` cannot read its cell: the
+    rows span ``currencies`` (two or more), and amounts in two currencies
+    never sum (konsol#657 review MAJOR 3). ``entity`` is the named entity, or
+    blank for a wildcard read over the reader's entities."""
+    if entity:
+        who, fix = f"entity '{entity}'", "Check the entity's trial balance currencies."
+    else:
+        who, fix = "the entities read", "Name one entity."
+    return (
+        f"Hierarchy scenario '{sc}' at node '{node}' holds {', '.join(currencies)} "
+        f"for {who}: amounts in two currencies never sum. {fix}"
+    )
+
+
+def parse_currencies(cell):
+    """The currencies in ClickHouse's TabSeparated rendering of an Array(String),
+    ``['ZZC','ZZD']``, sorted; ``[]`` is no currency. A blank currency is
+    dropped: gold_cost_allocation_pnl gives '' to a slice with no trial-balance
+    rows, which is the entity's own currency, not a second one (#657 re-review)."""
+    inner = cell.strip()[1:-1]
+    names = (c.strip().strip("'") for c in inner.split(","))
+    return sorted(c for c in names if c)
+
+
+def scenario_needed_error(sc):
+    """Why a hierarchy read of ``sc`` naming no scenario_id cannot proceed
+    (konsol#657): the flat read's api._scenario_needed_error, for the rollup."""
+    return (
+        f"Hierarchy scenario '{sc}' keeps one set of rows per scenario and this "
+        f"read names none, so the scenarios would be added together. Give "
+        f"scenarioId (the scenario the rows were built on)."
+    )
 
 
 def _normalize_scenario(scenario):
@@ -243,7 +310,7 @@ def validate_hierarchy_read(hierarchy_name, node_code, scenario, on=None, on_lab
         allowed = ", ".join(sorted(HIERARCHY_SCENARIO_CONFIG))
         return None, f"Invalid scenario '{scenario}' for hierarchy mode. Allowed: {allowed}"
 
-    if sc in ("budget", "forecast", "variance"):
+    if HIERARCHY_SCENARIO_CONFIG[sc].get("in_budget_axis"):
         from konsol.epm.budget_grain import budget_dimension_names
         if info["dimension"] not in budget_dimension_names():
             return None, (
@@ -676,8 +743,13 @@ def batch_query_hierarchy(requests_list, *, allowed_entities):
                 f"Allowed: {', '.join(sorted(cfg['measures']))}"
             )
             continue
-        scenario_id = req.get("scenario_id", "")
+        scenario_id = req.get("scenario_id", "") or ""
         one_budget = bool(cfg.get("excludes_forecast"))
+        if cfg.get("needs_scenario_id") and not scenario_id:
+            # No rule picks a scenario for this table (konsol#657): refused,
+            # as the flat read of its Dataset is, never every scenario summed.
+            errors[idx] = scenario_needed_error(sc)
+            continue
         if (cfg.get("needs_budget_scenario") or one_budget) and not scenario_id:
             # No scenario named: the one active budget of the request's year.
             # The budget rollup too: it read every non-forecast scenario and
@@ -893,8 +965,13 @@ def batch_query_hierarchy(requests_list, *, allowed_entities):
         in_values = ", ".join(in_tuples)
         period_in = ", ".join(period_placeholders)
 
+        # The currencies the cell spans, for a table whose read must not add
+        # two together (one_currency): a wildcard read groups without the
+        # entity, so two entities' currencies meet in one cell.
+        one_currency = bool(cfg.get("one_currency"))
+        currency_col = ", arraySort(groupUniqArrayIf(currency, currency != '')) as currencies" if one_currency else ""
         sql = (
-            f"SELECT {group_by}, coalesce({period_aggregate}, 0) as val "
+            f"SELECT {group_by}, coalesce({period_aggregate}, 0) as val{currency_col} "
             f"FROM {table} "
             f"WHERE hierarchy_name = {{hname:String}} "
             f"AND hierarchy_member_code = {{node:String}} "
@@ -909,10 +986,14 @@ def batch_query_hierarchy(requests_list, *, allowed_entities):
         try:
             raw = _clickhouse_query(sql, params, ch_settings)
             result_lookup = {}
+            spanned = {}  # key -> the currencies the cell spans (one_currency)
             for line in raw.split("\n"):
                 if not line:
                     continue
                 parts = line.split("\t")
+                if one_currency:
+                    spanned[tuple(parts[:-2])] = parse_currencies(parts[-1])
+                    parts = parts[:-1]
                 result_lookup[tuple(parts[:-1])] = float(parts[-1])
 
             for _, (idx, req) in enumerate(group_items):
@@ -923,6 +1004,14 @@ def batch_query_hierarchy(requests_list, *, allowed_entities):
                     lookup_key = [req.get("entity", ""), str(req["year"]), req["account"]]
                 for dn in dim_names_sorted:
                     lookup_key.append(dims.get(dn, ""))
+                currencies = spanned.get(tuple(lookup_key), [])
+                if len(currencies) > 1:
+                    # Two currencies met in this cell: refused by name, never
+                    # one number (konsol#657 review MAJOR 3).
+                    values[idx] = None
+                    errors[idx] = currencies_error(
+                        sc, node, currencies, "" if wildcard else req.get("entity", ""))
+                    continue
                 values[idx] = result_lookup.get(tuple(lookup_key), 0.0)
 
         except requests.exceptions.Timeout:

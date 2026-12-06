@@ -491,7 +491,8 @@ def test_epm_batch_checks_hierarchy_dimensions_before_reading():
     assert "_hierarchy_dimension_error(" in hier
     # one cache for the whole batch, made before the row loop
     assert block.index("dataset_dims = {}") < block.index("for i, req in enumerate")
-    assert "dataset_dims)" in hier
+    # the batch cache, then the hierarchy's axis (konsol#657)
+    assert 'dataset_dims, axis=info.get("dimension"))' in hier
 
 
 def test_a_batch_row_with_fact_and_a_hierarchy_node_is_refused():

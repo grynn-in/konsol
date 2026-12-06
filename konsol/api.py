@@ -624,7 +624,7 @@ def _fact_with_node_error(fact, node):
     return None
 
 
-def _hierarchy_dimension_error(scenario, dim_names, cache=None):
+def _hierarchy_dimension_error(scenario, dim_names, cache=None, axis=None):
     """Why a hierarchy read cannot filter on ``dim_names``, or None (konsol#287
     review).
 
@@ -637,10 +637,23 @@ def _hierarchy_dimension_error(scenario, dim_names, cache=None):
     it. ``cache`` (a dict, one per batch) holds each scenario's (fact_name,
     dimensions, required dimensions). A scenario with no Dataset requires
     nothing; a read of it naming a dimension is refused, as before.
+
+    ``axis`` is the hierarchy's dimension (konsol#657). The node IS a member
+    of it, so a required dimension that is the axis is met by the node (the
+    allocated_pnl Dataset marks its allocation dimension required, and its
+    tree is built on that dimension). Naming the axis in ``dim_names`` beside
+    the node is refused: every rollup blanks the axis column at a node, so
+    the filter would match nothing and read 0.
     """
     from konsol.hierarchy_query import _normalize_scenario
 
     scenario = _normalize_scenario(scenario)
+    if axis and axis in dim_names:
+        return (
+            f"Dimension '{axis}' is the hierarchy's own axis: the node already "
+            f"names it. Drop {axis} from 'dimensions', or drop the node for a "
+            f"flat read."
+        )
     if cache is None:
         cache = {}
     if scenario not in cache:
@@ -663,7 +676,8 @@ def _hierarchy_dimension_error(scenario, dim_names, cache=None):
                 f"Invalid dimension '{name}' for fact '{fact_name}'. "
                 f"Allowed: {', '.join(sorted(declared)) or 'none'}"
             )
-    return _missing_required_dimensions_error(fact_name, required, dim_names)
+    return _missing_required_dimensions_error(
+        fact_name, set(required) - {axis}, dim_names)
 
 
 def _hierarchy_without_node_error(req):
@@ -1520,7 +1534,8 @@ def epm_value(entity, year, period, account, measure="",
         measure, measure_err = _hierarchy_measure(scenario, measure)
         if measure_err:
             frappe.throw(measure_err, frappe.ValidationError)
-        dim_err = _hierarchy_dimension_error(scenario, set(req_dims))
+        dim_err = _hierarchy_dimension_error(
+            scenario, set(req_dims), axis=info.get("dimension"))
         if dim_err:
             frappe.throw(dim_err, frappe.ValidationError)
         result = batch_query_hierarchy([{
@@ -1762,7 +1777,7 @@ def epm_batch():
                 errors_list[i] = measure_err
                 continue
             dim_err = _hierarchy_dimension_error(
-                scenario, set(dimensions), dataset_dims)
+                scenario, set(dimensions), dataset_dims, axis=info.get("dimension"))
             if dim_err:
                 errors_list[i] = dim_err
                 continue
