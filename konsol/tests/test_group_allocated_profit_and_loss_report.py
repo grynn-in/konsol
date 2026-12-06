@@ -94,16 +94,20 @@ GROUP = [
 ]
 
 #: the allocated P&L's (scenario, entity, period, dimension), the view's inputs:
-#: ZZE4 (held at equity) and ZZE5 (in no group) allocate too and are not in the view.
+#: ZZE4 (held at equity) and ZZE5 (in no group) allocate too and are not in the view;
+#: ZZE6 is consolidated in full with a complete chain but the CTB holds no row for it
+#: (the consolidation is not built for the period), so the view has none either
+#: (review m1); ZZE2 allocates in P2 too but P2 is outside its ownership window (review m2).
 PNL_ENTITIES = [
     ("ZZ Actual", "ZZE1", 1, DIM), ("ZZ Actual", "ZZE2", 1, DIM), ("ZZ Actual", "ZZE4", 1, DIM),
-    ("ZZ Actual", "ZZE5", 1, DIM), ("ZZ Actual", "ZZE1", 2, DIM), ("ZZ Actual", "ZZE1", 4, DIM),
-    ("ZZ Actual", "ZZE1", 4, OTHER),
+    ("ZZ Actual", "ZZE5", 1, DIM), ("ZZ Actual", "ZZE6", 1, DIM), ("ZZ Actual", "ZZE1", 2, DIM),
+    ("ZZ Actual", "ZZE2", 2, DIM), ("ZZ Actual", "ZZE1", 4, DIM), ("ZZ Actual", "ZZE1", 4, OTHER),
 ]
 #: gold_entity_ownership for ZZG: (entity, period) -> (method, has_complete_chain, outside_window)
 OWNERSHIP = {
     ("ZZE1", 1): ("full", 1, 0), ("ZZE2", 1): ("proportional", 1, 0), ("ZZE4", 1): ("equity", 1, 0),
-    ("ZZE1", 2): ("full", 1, 0), ("ZZE1", 4): ("full", 1, 0),
+    ("ZZE6", 1): ("full", 1, 0),
+    ("ZZE1", 2): ("full", 1, 0), ("ZZE2", 2): ("none", 0, 1), ("ZZE1", 4): ("full", 1, 0),
 }
 ACCOUNTS = {"ZZ6000": "Profit and Loss", "ZZ6999": "Profit and Loss", "ZZ4000": "Profit and Loss"}
 
@@ -183,29 +187,35 @@ class _Site:
                  "rates": sorted(v["rates"])} for k, v in sorted(out.items())]
 
     def _excluded(self, sql, params):
+        """As ClickHouse would answer the excluded query: one row per (entity,
+        period) of the range the view lacks, the reason of THAT period (review
+        m2: never one ownership verdict spread over the range), and 'consolidation
+        not built' for an entity consolidated in full that the CTB lacks (m1)."""
         assert "allocation_dimension = {dimension:String}" in sql and OWN_TABLE in sql, sql
-        in_view = {r["data_area_id"] for r in self._slice(sql, params)}
+        assert "a.fiscal_period AS fiscal_period" in sql, sql
+        assert "o.fiscal_period = a.fiscal_period" in sql, sql
+        in_view = {(r["data_area_id"], r["fiscal_period"]) for r in self._slice(sql, params)}
         out = []
         for scenario, entity, period, dim in PNL_ENTITIES:
             if scenario != params["scenario"] or dim != params["dimension"] or not self._in_range(period, sql, params):
                 continue
-            if entity in in_view:
+            if (entity, period) in in_view:
                 continue
             own = OWNERSHIP.get((entity, period))
             if own is None:
                 reason = "in no consolidation group for the period"
             elif own[2] == 1:
                 reason = "outside the ownership window"
+            elif own[1] == 0:
+                reason = "ownership chain unresolved"
             elif own[0] == "equity":
                 reason = "held at equity"
             elif own[0] == "none":
                 reason = "not consolidated"
-            elif own[1] == 0:
-                reason = "ownership chain unresolved"
             else:
-                reason = "not consolidated"
-            out.append({"entity": entity, "reason": reason})
-        return sorted(out, key=lambda r: r["entity"])
+                reason = "consolidation not built for this period"
+            out.append({"entity": entity, "fiscal_period": period, "reason": reason})
+        return sorted(out, key=lambda r: (r["entity"], r["fiscal_period"]))
 
     def rows(self, sql, params=None, settings=None, timeout=None):
         params = dict(params or {})
@@ -363,8 +373,30 @@ def test_the_allocated_entities_not_in_the_view_are_named_with_the_reason():
     assert len(excluded_read) == 1 and OWN_TABLE in excluded_read[0]
 
 
+def test_a_consolidated_entity_the_ctb_lacks_reads_consolidation_not_built_not_not_consolidated():
+    """Review m1: ZZE6 is full, complete chain, inside the window, allocates in
+    P1 and has no view row, so the CTB holds no row for it: the consolidation
+    was not built for the period. 'not consolidated' would blame the ownership."""
+    _, _, message = _Site().run(SLICE)
+    assert "ZZE6 (consolidation not built for this period)" in message
+    assert "ZZE6 (not consolidated)" not in message
+
+
+def test_year_to_date_lists_an_excluded_entity_per_period_with_that_periods_reason():
+    """Review m2: ZZE2 is in the view in P1 (proportional) and outside the
+    window in P2. Year to Date through P2 names it for P2 only, with P2's
+    reason, and ZZE4 for P1; one entity's verdict is never spread over the range."""
+    _, _, message = _Site().run({**SLICE, "fiscal_period": 2, "year_to_date": 1})
+    assert "ZZE2 (P2: outside the ownership window)" in message
+    assert "ZZE4 (P1: held at equity)" in message
+    assert "ZZE6 (P1: consolidation not built for this period)" in message
+    assert "ZZE2 (P1" not in message
+    # the stub asserts the read keys ownership and the view per period (a.fiscal_period, o.fiscal_period)
+
+
 def test_a_slice_whose_entities_are_all_in_the_view_says_so():
-    _, _, message = _Site().run({**SLICE, "fiscal_period": 2})
+    """P4: ZZE1 only, in the view; the period filter is a single period."""
+    _, _, message = _Site().run({**SLICE, "fiscal_period": 4, "allocation_dimension": DIM})
     assert "Not in this view" not in message
     assert "every allocated entity" in message.lower()
 
@@ -521,7 +553,8 @@ def test_report_json():
     assert r["doctype"] == "Report" and r["name"] == r["report_name"] == NAME
     assert r["report_type"] == "Script Report" and r["is_standard"] == "Yes" and r["module"] == "EPM"
     assert r["ref_doctype"] == "Scenario"
-    assert {x["role"] for x in r["roles"]} == ROLES
+    # review m6: the JSON grants the same roles frappe.only_for admits
+    assert {x["role"] for x in r["roles"]} == ROLES | {"System Manager"}
     assert r.get("add_total_row", 0) == 0
     assert os.path.exists(os.path.join(REPORT_DIR, "__init__.py"))
 

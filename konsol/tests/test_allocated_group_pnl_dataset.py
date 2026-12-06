@@ -150,10 +150,11 @@ class _Doc:
 
 
 class _Site:
-    def __init__(self, measures=None, datasets=None):
+    def __init__(self, measures=None, datasets=None, missing_tables=()):
         self.measures = dict(measures or {})
         self.datasets = dict(datasets or {})
-        self.inserts, self.deleted, self.printed = [], [], []
+        self.missing_tables = set(missing_tables)
+        self.inserts, self.deleted, self.printed, self.exists_asked = [], [], [], []
 
     def run(self):
         site = self
@@ -161,7 +162,11 @@ class _Site:
 
         class DB:
             def exists(self, doctype, name):
+                site.exists_asked.append((doctype, name))
                 return name in (site.measures if doctype == "Measure" else site.datasets)
+
+            def table_exists(self, doctype):
+                return doctype not in site.missing_tables
 
         class Cache:
             def delete_value(self, key):
@@ -235,6 +240,18 @@ def test_patch_clears_the_measure_cache_and_runs_twice_without_change():
     site.inserts.clear()
     site.run()
     assert site.inserts == []
+
+
+def test_patch_skips_with_one_line_when_the_dataset_table_does_not_exist_yet():
+    """Review m7: patches.txt has no post_model_sync section, so on a site from
+    before the Dataset doctype the patch runs before the table exists. One line,
+    nothing read, nothing inserted; after_migrate's defaults seed the row."""
+    for table in ("Dataset", "Measure"):
+        site = _Site(missing_tables=(table,)).run()
+        assert site.inserts == [] and site.exists_asked == [] and site.deleted == [], table
+        assert site.printed == ["add_allocated_group_pnl_dataset: skipped, table %s does not exist yet "
+                                "(it is created by the model sync that follows the patches); the shipped "
+                                "defaults seed the Dataset after migrate." % table], table
 
 
 def test_patch_is_registered_once_after_the_entity_dataset_patch():

@@ -702,7 +702,8 @@ def test_report_json():
     assert r["report_type"] == "Script Report" and r["is_standard"] == "Yes"
     assert r["module"] == "EPM"
     assert r["ref_doctype"] == "Cost Allocation Run"
-    assert {x["role"] for x in r["roles"]} == ROLES
+    # review m6: the JSON grants the same roles frappe.only_for admits
+    assert {x["role"] for x in r["roles"]} == ROLES | {"System Manager"}
     assert r.get("add_total_row", 0) == 0   # the Total row is the report's own, per view
     assert os.path.exists(os.path.join(REPORT_DIR, "__init__.py"))
 
