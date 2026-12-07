@@ -204,6 +204,14 @@ def _holding_problems(header, facts, root):
             f"covering {_text(_get(header, 'disposal_date'))}: there is no holding to dispose of."
         )
         return found
+    if _text(_get(facts, "holding_method")) == "equity":
+        # konsolidat#310 K2.4c-S; standing rule (refuse/report principle), not Deepak Pai's pick: the
+        # disposal journal derecognises neither the equity-method investment nor a kept stake.
+        found.append(
+            f"{_PREFIX}{entity} is held at the equity method in {_text(_get(header, 'consolidation_group'))} "
+            f"on {_text(_get(header, 'disposal_date'))}; disposing of an associate is not supported yet "
+            "(konsolidat#310 K2.4)."
+        )
     if share is not None and retained >= 0 and share + retained != holding:
         found.append(
             f"{_PREFIX}Share Sold {_shown(share)}% plus Retained Interest {_shown(retained)}% must equal "
@@ -226,7 +234,8 @@ def problems(header, proceeds, policy, facts):
     the disposal date; None when there is none), ``totals`` from ``totals()``
     or ``rate_to_group`` to compute it, and ``is_published_leaf(account)`` for
     the declared accounts, ``disposal_period_end`` (the last day of the
-    declared period the disposal date falls in; the Pro-rate refusal needs it) (without it only blank accounts are reported).
+    declared period the disposal date falls in; the Pro-rate refusal needs it), ``holding_method`` (the
+    consolidation method of that Ownership Period; 'equity' is refused, konsolidat#310 K2.4c-S) (without it only blank accounts are reported).
     """
     found = []
     if not proceeds:

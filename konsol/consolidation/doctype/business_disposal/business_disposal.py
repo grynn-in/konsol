@@ -152,6 +152,7 @@ class BusinessDisposal(Document):
         holding = self._holding()
         facts = {
             "current_holding_pct": holding["ownership_pct"] if holding else None,
+            "holding_method": holding.get("consolidation_method") if holding else None,
             "totals": result,
             "disposal_period_end": period["end_date"],
             "is_published_leaf": self._is_published_leaf,
@@ -401,7 +402,8 @@ class BusinessDisposal(Document):
             "Ownership Period",
             filters={**self._link_filters(), "docstatus": 1,
                      "effective_date": ["<=", self.disposal_date]},
-            fields=["name", "ownership_pct", "effective_date", "end_date", "is_disposal", "disposal_date"],
+            fields=["name", "ownership_pct", "effective_date", "end_date", "is_disposal", "disposal_date",
+                    "consolidation_method"],
             order_by="effective_date desc",
             limit_page_length=1,
         )
@@ -411,7 +413,8 @@ class BusinessDisposal(Document):
         if row.end_date and getdate(row.end_date) < getdate(self.disposal_date):
             return None
         return {"name": row.name, "ownership_pct": row.ownership_pct,
-                "is_disposal": row.is_disposal, "disposal_date": row.disposal_date}
+                "is_disposal": row.is_disposal, "disposal_date": row.disposal_date,
+                "consolidation_method": row.consolidation_method}
 
     def _closed_holding_problems(self, holding):
         """One holding, one disposal (PR #202 second review B2). A period an
@@ -629,14 +632,15 @@ class BusinessDisposal(Document):
         rows = frappe.get_all(
             "Ownership Period",
             filters={"name": name, "docstatus": 1},
-            fields=["name", "ownership_pct", "is_disposal", "disposal_date"],
+            fields=["name", "ownership_pct", "is_disposal", "disposal_date", "consolidation_method"],
             limit_page_length=1,
         )
         if not rows:
             return None
         row = rows[0]
         return {"name": row.name, "ownership_pct": row.ownership_pct,
-                "is_disposal": row.is_disposal, "disposal_date": row.disposal_date}
+                "is_disposal": row.is_disposal, "disposal_date": row.disposal_date,
+                "consolidation_method": row.consolidation_method}
 
     def _assert_successor_not_disposed(self):
         """A later disposal of the kept stake sits on the successor: this

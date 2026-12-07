@@ -1296,10 +1296,11 @@ def _cg(name, group, entity, parent):
 
 TREE_117 = [_cg("CG-ZZG-", "ZZG", None, None), _cg("CG-ZZG-ZZE", "ZZG", "ZZE", "CG-ZZG-"),
             _cg("CG-ZZG-ZZB", "ZZG", "ZZB", "CG-ZZG-"), _cg("CG-ZZOTHER-", "ZZOTHER", None, None)]
+# ZZB's 20% link is "full" here: the test is about which link is measured; an "equity" holding is refused (K2.4c-S).
 ROOT_HOLDS_80 = dict(HOLDING_80, owner_node="CG-ZZG-", owner_label="ZZG")
 ZZB_HOLDS_20 = {"name": "OP-ZZB-ZZE-2020-01-01", "consolidation_group": "ZZG", "data_area_id": "ZZE",
                 "owner_node": "CG-ZZG-ZZB", "owner_label": "ZZB", "effective_date": "2020-01-01",
-                "end_date": None, "ownership_pct": 20, "consolidation_method": "equity", "docstatus": 1}
+                "end_date": None, "ownership_pct": 20, "consolidation_method": "full", "docstatus": 1}
 
 
 def test_117f_disposer_node_is_a_required_visible_link_beside_the_disposed_entity():
