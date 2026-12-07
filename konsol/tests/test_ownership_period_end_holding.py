@@ -70,7 +70,9 @@ def test_ends_an_open_ended_period_writes_syncs_builds_and_records_the_comment()
     module.end_holding(NAME, "2026-03-31", "Associate sold to a third party")
     assert log.set == [("end_date", _D(2026, 3, 31))]
     assert len(log.sync) == 1 and log.sync[0][0] == "Ownership Period"
-    assert log.build == [(NAME, "end_holding", "scenarios")]
+    # db_set fires no doc_events hook, so the consolidation build the hooks.py trigger gives a
+    # submit is requested here too (the exit journal is in domain:consolidation)
+    assert sorted(log.build) == sorted([(NAME, "end_holding", "consolidation"), (NAME, "end_holding", "scenarios")])
     assert log.closure, "the hierarchy closure is resent like on_submit"
     (kind, text), = log.comments
     assert kind == "Info"
