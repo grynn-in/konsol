@@ -566,6 +566,9 @@ class OwnershipPeriod(Document):
         self.db_set("end_date", new_end)
         sync_doctype_after_commit(self.doctype, self.CH_TABLE, self.CH_FIELD_MAP)
         after_commit_once(("consolidation_hierarchy",), _resync_closure)
+        # db_set fires no doc_events hook, so the consolidation build that the hooks.py trigger
+        # gives a submit (the exit journal) is requested here, with the scenarios one on_submit asks for
+        queue_build_request(self, "end_holding", scope="consolidation")
         queue_build_request(self, "end_holding", scope="scenarios")
         self.add_comment(
             "Info",
