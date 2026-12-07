@@ -4,6 +4,49 @@ _Written 12 September 2026, refreshed that night, on 13 September, again for the
 
 ## Pick up here
 
+**Update (7 Dec 2026): a disposal that keeps a stake (konsolidat#310 Q2 B / Q3 B, K2) is MERGED. It is not deployed remotely.**
+
+Merged as a pair: konsolidat#431 (47a3c78c) and konsol#759 (7c663df9). Main CI is green in both repos: konsolidat 47754099541 and konsol 47754115376.
+
+Deepak Pai decided Q2 B and Q3 B on 22 Nov 2026. He settled the build questions on 5 Dec 2026, in konsolidat#310 comment 7435582334.
+
+**What changed**
+
+- **Business Disposal.** A disposal can now keep a stake, with these fields:
+  - Retained Interest %
+  - fair value
+  - currency
+  - method: `equity` or `none`
+- **On approval** a successor Ownership Period is created from the day after the disposal. Cancelling the disposal cancels it again.
+- **Disposal journal.** It derecognises the whole subsidiary, then books the stake at fair value × Closing. The stake goes to the root's declared `retained_interest_account` as line 106, for both methods. Line 199 takes the gain or loss.
+- **Ownership window.** The disposal period keeps the predecessor's method. The next period follows the successor.
+- **Refused:**
+  - the share disposed plus the share kept does not equal the holding;
+  - no account is declared;
+  - the stake's currency has no rate;
+  - under Pro-rate, a mid-period disposal of a partly owned subsidiary (until #347);
+  - a stake kept at `equity` in an entity that holds other entities, until K2.4. This one is a standing rule, not Deepak's pick.
+- **WARNs** (standing rule):
+  - a fair value of 0;
+  - a mid-period `equity` stake whose share of profit after the disposal is not picked up.
+- **Fixture gate.** It runs in 8 shards: konsolidat#430, 5ba30625.
+
+**Evidence**
+- Red runs: 47698460388 and 47704797140. Green: 47737899435. The red evidence for each review round is in the commits.
+- Three review rounds on konsolidat and one on konsol, all fixed.
+- Live A/B on the local test sites passed, checks 1–9:
+  - existing full disposals are unchanged (Mini example: journal, CTB and FCTB 0 diffs);
+  - the hand figures hold for `equity` and for `none`;
+  - the refusals, the workflow, and duplicate/amend/cancel behave as expected.
+
+**Upgrade:** `bench migrate` (new columns), then `reconcile_all` and a build. No data changes.
+
+**Next**
+- K2.4: the equity method after the disposal. Today the next period splits the stake between the declared account and EQ_INVEST; K2.4 consolidates it. K2.4 also lifts the refusal for an entity that holds other entities.
+- K2.6 and K2.7.
+- Then konsol#660 B1.
+- Filed konsolidat#432: hand-table tests run in site builds and fail on live test data that reuses a fixture's codes. It needs an HMD.
+
 **Update (6 Dec 2026): allocation group view in review: the final stage of #269 option E** (konsolidat#426, konsol#757; merge the konsolidat PR first). Option E is Deepak Pai's (2 Dec 2026); option A for this stage, an overlay beside the consolidated P&L with the statutory consolidation untouched, was taken under the standing rule, not as his own pick (#269, comment 7445742050; plan in comment 7447532532).
 - **Model** `gold_cost_allocation_group_pnl` (domain allocation): each entity's allocated P&L translated into the group's currency at the rate, and carried at the share, that `gold_consolidated_trial_balance` already applies to that entity and period, read back from the CTB's rows (the rate per account, else the entity-period Average or Closing rate by the account's declared method; 100% for full, the operator's share for proportional). Equity, none, unresolved chains and periods outside the ownership window have no row and are listed by name; an entity the ownership consolidates but the CTB lacks is an error. One row set per group that consolidates the entity. The actual scenario only; budget and forecast allocations are listed as not translated (a follow-up over the consolidated budget).
 - **Tests**, each with a clean and a must-flag fixture: conserved (the translated allocated amounts sum to 0 per group slice within the materiality floor, the rates of the touched accounts named), booked ties to the CTB's `group_amount` per account, entity resolved (error), excluded named (warn), member on its own dimension column, and a hand table of two entities in two currencies, one full and one proportional.
