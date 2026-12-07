@@ -217,13 +217,23 @@ def test_f_a_gap_or_an_earlier_end_is_an_exit():
     assert m.end_is_exit(_ending(), [_held(_dt.date(2024, 1, 1), _END)], []) is True
 
 
-def test_g_is_disposal_without_a_full_business_disposal_is_an_exit():
+def test_g2_a_disposal_that_keeps_a_stake_is_not_an_exit_for_any_successor_method():
+    """(g2) konsolidat#310 K2.2: the disposal journal derecognises the
+    subsidiary, so no exit journal follows, whether the retained stake is
+    held by an 'equity' or a 'none' successor period."""
+    m = _model()
+    for method in ("equity", "none"):
+        successor = [_held(_dt.date(2025, 7, 1), method=method)]
+        assert m.end_is_exit(_ending(is_disposal=1), successor, [_sale(retained=20.0)]) is False, method
+    assert m.end_is_exit(_ending(is_disposal=1), [], [_sale(retained=20.0)]) is False
+
+
+def test_g_is_disposal_without_a_business_disposal_is_an_exit():
     """(g) the warehouse treats a link as ended by a sale only when it is
-    flagged is_disposal AND a full Business Disposal (retained 0) of the
-    entity is dated on its end."""
+    flagged is_disposal AND a Business Disposal of the entity is dated on
+    its end, whatever stake it keeps (konsolidat#310 Q3 B)."""
     m = _model()
     assert m.end_is_exit(_ending(is_disposal=1), [], []) is True
-    assert m.end_is_exit(_ending(is_disposal=1), [], [_sale(retained=20.0)]) is True
     assert m.end_is_exit(_ending(is_disposal=1), [], [_sale(date=_dt.date(2025, 6, 29))]) is True
     assert m.end_is_exit(_ending(is_disposal=0), [], [_sale()]) is True
     assert m.end_is_exit(_ending(is_disposal=1), [], [_sale()]) is False

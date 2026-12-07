@@ -10,11 +10,15 @@ follows once both are given:
   closing rate, line by line, through a callback the controller supplies (no
   rate → the currency is refused by name), exactly like a Business
   Combination's consideration;
-* only a **full** disposal is in scope: the share disposed must equal the
-  group's current holding in the entity on the disposal date (a fact the
-  controller reads from the Ownership Periods) and no interest may be retained.
-  A partial disposal is refused by a sentence that names the two supported
-  ways to record it, never silently accepted or defaulted;
+* the share sold plus the retained interest must equal the group's current
+  holding in the entity on the disposal date (a fact the controller reads
+  from the Ownership Periods). A retained interest above 0 needs a method
+  (equity or none), a fair value (0 is allowed; the warehouse names it by a
+  warning) and a currency, translated at the same Closing rate as the
+  proceeds; with no retained interest the method and fair value stay blank;
+* a partly owned subsidiary disposed part-way through a period under the
+  group root's Pro-rate by days is refused by name until that treatment is
+  built for a disposal;
 * a disposal **with no proceeds is real** (the stack's own 2020 disposal was
   priced 0 and the design keeps it): a line of 0 is accepted and the warehouse
   names it by a warning (``assert_disposal_has_proceeds``); a negative line is
@@ -40,9 +44,12 @@ CENT = Decimal("0.01")
 HUNDRED = Decimal("100")
 
 _PREFIX = "Business Disposal: "
-RETAINED_INTEREST_UNSUPPORTED = (
-    f"{_PREFIX}Partial disposals that keep an interest are not supported yet; "
-    "dispose of the full holding or record the change as an ownership step."
+RETAINED_METHODS = ("equity", "none")
+PRORATE = "Pro-rate by days"
+PRORATE_UNSUPPORTED = (
+    f"{_PREFIX}Disposing of a partly owned subsidiary part-way through a period is not "
+    f"supported yet under {PRORATE}; set Partial Period Treatment to Whole period or "
+    "dispose of it at a period end."
 )
 
 
@@ -92,21 +99,27 @@ def _rate(rate_to_group, currency):
 
 
 def totals(header, proceeds, rate_to_group):
-    """The Result of a Business Disposal: ``total_proceeds`` as a Decimal
-    quantised to 0.01.
+    """The Result of a Business Disposal: ``total_proceeds`` and
+    ``retained_interest_fair_value_group``, Decimals quantised to 0.01.
 
     ``rate_to_group(currency)`` returns the closing rate to the group currency
     at the disposal period (units of group currency per 1 unit of
     ``currency``; 1.0 for the group currency) or None when there is none,
     which raises ``ValueError`` naming the currency. A line with no currency
-    is in the header's ``proceeds_currency``.
+    is in the header's ``proceeds_currency``. The retained fair value is in
+    ``retained_interest_currency`` (the proceeds currency when blank) and
+    needs a rate only when it is not 0.
     """
     header_currency = _text(_get(header, "proceeds_currency"))
     total = Decimal(0)
     for row in proceeds or ():
         currency = _text(_get(row, "currency")) or header_currency
         total += _decimal(_get(row, "amount")) * _rate(rate_to_group, currency)
-    return {"total_proceeds": _money(total)}
+    retained = _decimal(_get(header, "retained_interest_fair_value"))
+    if retained:
+        currency = _text(_get(header, "retained_interest_currency")) or header_currency
+        retained = retained * _rate(rate_to_group, currency)
+    return {"total_proceeds": _money(total), "retained_interest_fair_value_group": _money(retained)}
 
 
 def _line_problems(proceeds):
@@ -121,17 +134,67 @@ def _line_problems(proceeds):
     return found
 
 
-def _holding_problems(header, facts):
-    """Only a full disposal of the current holding is supported."""
+def _shown(value):
+    return _decimal(value).normalize().to_eng_string() if value is not None else "blank"
+
+
+def _retained_problems(header, retained):
+    """The method, fair value and currency go with a retained interest, and
+    only with one."""
+    found = []
+    method = _text(_get(header, "retained_interest_method"))
+    value = _get(header, "retained_interest_fair_value")
+    blank_value = value is None or value == ""
+    if retained > 0:
+        if not method:
+            found.append(f"{_PREFIX}Retained Interest Method is required when an interest is retained "
+                         "(equity or none).")
+        elif method not in RETAINED_METHODS:
+            found.append(f'{_PREFIX}Retained Interest Method "{method}" is not one of '
+                         f'{", ".join(RETAINED_METHODS)}.')
+        if blank_value:
+            found.append(f"{_PREFIX}Retained Interest Fair Value is required when an interest is "
+                         "retained (0 is allowed).")
+        elif _decimal(value) < 0:
+            found.append(f"{_PREFIX}Retained Interest Fair Value must not be below 0.")
+        if not _text(_get(header, "retained_interest_currency")):
+            found.append(f"{_PREFIX}Retained Interest Currency is required when an interest is retained.")
+    elif retained == 0:
+        if method:
+            found.append(f"{_PREFIX}Retained Interest Method must be blank when Retained Interest % is 0.")
+        if not blank_value and _decimal(value) != 0:
+            found.append(f"{_PREFIX}Retained Interest Fair Value must be blank when Retained Interest % is 0.")
+        if _text(_get(header, "retained_interest_currency")):
+            found.append(f"{_PREFIX}Retained Interest Currency must be blank when Retained Interest % is 0.")
+    return found
+
+
+def _as_date(value):
+    if value is None or value == "":
+        return None
+    if hasattr(value, "date") and callable(value.date):
+        return value.date()
+    if hasattr(value, "isoformat") and not isinstance(value, str):
+        return value
+    from datetime import date
+    return date.fromisoformat(str(value)[:10])
+
+
+def _holding_problems(header, facts, root):
+    """What was sold plus what is kept must be the group's holding."""
     found = []
     share = _percent(_get(header, "share_disposed_pct"))
     if share is None or share <= 0 or share > HUNDRED:
         shown = _text(_get(header, "share_disposed_pct")) or "blank"
-        found.append(f"{_PREFIX}Share Disposed must be above 0 and at most 100 (got {shown}).")
+        found.append(f"{_PREFIX}Share Sold must be above 0 and at most 100 (got {shown}).")
 
-    retained = _percent(_get(header, "retained_interest_pct")) or Decimal(0)
-    if retained != 0:
-        found.append(RETAINED_INTEREST_UNSUPPORTED)
+    retained = _percent(_get(header, "retained_interest_pct"))
+    if retained is None:
+        retained = Decimal(0)
+    if retained < 0:
+        found.append(f"{_PREFIX}Retained Interest must not be below 0 (got {_shown(retained)}).")
+    else:
+        found += _retained_problems(header, retained)
 
     holding = _percent(_get(facts, "current_holding_pct"))
     entity = _text(_get(header, "disposed_entity")) or "the entity"
@@ -140,12 +203,17 @@ def _holding_problems(header, facts):
             f"{_PREFIX}{entity} has no Ownership Period in {_text(_get(header, 'consolidation_group'))} "
             f"covering {_text(_get(header, 'disposal_date'))}: there is no holding to dispose of."
         )
-    elif share is not None and share != holding:
+        return found
+    if share is not None and retained >= 0 and share + retained != holding:
         found.append(
-            f"{_PREFIX}Share Disposed {share.normalize():f}% must equal the group's current holding "
-            f"of {holding.normalize():f}% in {entity} on the disposal date: only a full disposal "
-            "is supported."
+            f"{_PREFIX}Share Sold {_shown(share)}% plus Retained Interest {_shown(retained)}% must equal "
+            f"the group's current holding of {_shown(holding)}% in {entity} on the disposal date."
         )
+    if holding < HUNDRED and _text(_get(root, "partial_period_treatment")) == PRORATE:
+        end = _as_date(_get(facts, "disposal_period_end"))
+        when = _as_date(_get(header, "disposal_date"))
+        if end is not None and when is not None and when < end:
+            found.append(PRORATE_UNSUPPORTED)
     return found
 
 
@@ -157,13 +225,14 @@ def problems(header, proceeds, policy, facts):
     ownership percentage of the entity's submitted Ownership Period covering
     the disposal date; None when there is none), ``totals`` from ``totals()``
     or ``rate_to_group`` to compute it, and ``is_published_leaf(account)`` for
-    the declared accounts (without it only blank accounts are reported).
+    the declared accounts, ``disposal_period_end`` (the last day of the
+    declared period the disposal date falls in; the Pro-rate refusal needs it) (without it only blank accounts are reported).
     """
     found = []
     if not proceeds:
         found.append(f"{_PREFIX}at least one Proceeds line is required (an amount of 0 is allowed).")
     found += _line_problems(proceeds)
-    found += _holding_problems(header, facts)
+    found += _holding_problems(header, facts, policy)
 
     if _get(facts, "totals") is None:
         rate_to_group = _get(facts, "rate_to_group")
@@ -176,5 +245,6 @@ def problems(header, proceeds, policy, facts):
 
     found += policy_problems(policy, has_deals=True)
     is_published_leaf = _get(facts, "is_published_leaf") or (lambda account: True)
-    found += account_problems(policy, required_accounts(policy, {"kind": "disposal"}), is_published_leaf)
+    found += account_problems(policy, required_accounts(
+        policy, {"kind": "disposal", "retained_pct": _percent(_get(header, "retained_interest_pct"))}), is_published_leaf)
     return found

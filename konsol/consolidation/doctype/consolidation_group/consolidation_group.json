@@ -276,6 +276,14 @@
    "description": "Posts the gain or loss when an Ownership Period ends without a Business Disposal (konsolidat#335). May be the same account as the disposal gain/loss account."
   },
   {
+   "fieldname": "retained_interest_account",
+   "fieldtype": "Link",
+   "options": "Main Account",
+   "label": "Retained Interest Account",
+   "depends_on": "eval:doc.is_group",
+   "description": "Where the stake a Business Disposal keeps is carried at its fair value on the disposal date, for an equity-method stake and for a stake held as a financial asset. Required when a disposal keeps an interest."
+  },
+  {
    "fieldname": "method_declarations_section",
    "fieldtype": "Section Break",
    "label": "Method Declarations",

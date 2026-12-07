@@ -119,15 +119,17 @@ def end_is_exit(link, others, disposals):
       or after it): an owner transfer, a contiguous period, another owner's
       link keep the node, whatever ``supersedes`` says; a successor with
       method ``none`` (deemed loss of control) does not;
-    * no full sale ended it: the link is ``is_disposal`` AND a row of
-      ``disposals`` is dated on its end with no retained interest (the
-      warehouse's ``ended_by_disposal``).
+    * no Business Disposal ended it: the link is ``is_disposal`` AND a row of
+      ``disposals`` is dated on its end, whatever stake it keeps (the
+      warehouse's ``ended_by_disposal``; konsolidat#310 Q3 B, K2.2). A sale
+      that keeps a stake is not an exit: the disposal journal derecognises
+      the subsidiary, whether the successor period's method is ``equity`` or
+      ``none``.
 
     ``link`` has ``end_date``, ``consolidation_method``, ``is_disposal``;
     ``others`` are the node's OTHER submitted periods (``effective_date``,
     ``end_date``, ``consolidation_method``); ``disposals`` the submitted
-    Business Disposals of the node's entity in its group (``disposal_date``,
-    ``retained_interest_pct``). Dates are ``datetime.date`` (the caller
+    Business Disposals of the node's entity in its group (``disposal_date``). Dates are ``datetime.date`` (the caller
     normalises); a blank end is open-ended and never an exit.
     """
     end = _get(link, "end_date")
@@ -140,7 +142,7 @@ def end_is_exit(link, others, disposals):
             return False
     if int(_get(link, "is_disposal") or 0):
         for sale in disposals:
-            if _get(sale, "disposal_date") == end and float(_get(sale, "retained_interest_pct") or 0) <= 0:
+            if _get(sale, "disposal_date") == end:
                 return False
     return True
 
@@ -202,7 +204,7 @@ def exit_and_return_in_one_period(period, others, disposals, period_of):
     ``period_of(date)`` is the code of the declared Regular period holding
     ``date`` (None when none does: such a date is not judged). The other
     arguments are those of ``reentry_after_exit``; only an end that
-    ``end_is_exit`` calls an exit counts (a full disposal and a contiguous
+    ``end_is_exit`` calls an exit counts (a Business Disposal and a contiguous
     successor do not).
 
     Returns None when nothing is wrong, else ``(end, period_code)``."""

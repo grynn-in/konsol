@@ -1624,14 +1624,17 @@ def test_a_successor_with_method_none_or_after_a_gap_is_refused():
         _exit_doc("", held=[_held("2025-07-02")])._validate_exit_account()
 
 
-def test_is_disposal_exempts_only_with_a_full_business_disposal_on_the_end():
-    """(g) the warehouse needs is_disposal AND a submitted full Business
-    Disposal of the entity dated on the end."""
+def test_is_disposal_exempts_only_with_a_business_disposal_on_the_end():
+    """(g) the warehouse needs is_disposal AND a submitted Business Disposal
+    of the entity dated on the end, whatever stake it keeps (konsolidat#310
+    Q3 B, K2.2)."""
     with pytest.raises(_Refused):
         _exit_doc("", is_disposal=1)._validate_exit_account()
     with pytest.raises(_Refused):
         _exit_doc("", is_disposal=1,
-                  sales=[dict(disposal_date="2025-06-30", retained_interest_pct=25.0)])._validate_exit_account()
+                  sales=[dict(disposal_date="2025-06-29", retained_interest_pct=25.0)])._validate_exit_account()
+    _exit_doc("", is_disposal=1,
+              sales=[dict(disposal_date="2025-06-30", retained_interest_pct=25.0)])._validate_exit_account()
     calls = []
     _exit_doc("", is_disposal=1, calls=calls,
               sales=[dict(disposal_date="2025-06-30", retained_interest_pct=0.0)])._validate_exit_account()

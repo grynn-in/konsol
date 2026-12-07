@@ -29,11 +29,6 @@ CHILD_TABLE = "epm_staging.business_disposal_proceeds"
 CHILD_FOLDER = "business_disposal_proceeds"
 CHILD_NAME = "Business Disposal Proceeds"
 
-RETAINED_SENTENCE = (
-    "Partial disposals that keep an interest are not supported yet; "
-    "dispose of the full holding or record the change as an ownership step"
-)
-
 
 # -- the JSON shape ------------------------------------------------------------
 
@@ -86,10 +81,48 @@ def test_deal_tab_carries_the_declared_inputs():
     assert retained["fieldtype"] == "Percent"
     assert retained.get("reqd", 0) == 0
     assert "default" not in retained
-    assert "not supported yet" in retained["description"]
+    assert "Must be 0" not in retained["description"]
+    assert "not supported yet" not in retained["description"]
+    assert fields["share_disposed_pct"]["label"] == "Share Sold %"
+    assert "sold" in fields["share_disposed_pct"]["description"].lower()
     assert fields["ownership_period"]["fieldtype"] == "Link"
     assert fields["ownership_period"]["options"] == "Ownership Period"
     assert fields["ownership_period"]["read_only"] == 1
+
+
+def test_retained_interest_section_on_the_disposal_tab():
+    doc = _json("business_disposal")
+    fields = _fields(doc)
+    order = [f["fieldname"] for f in doc["fields"]]
+    section = fields["retained_interest_section"]
+    assert section["fieldtype"] == "Section Break" and section["label"] == "Retained Interest"
+    assert section["depends_on"] == "eval:doc.retained_interest_pct > 0"
+    tab_result_at = order.index("tab_result")
+    assert order.index("tab_deal") < order.index("retained_interest_section") < tab_result_at
+    mandatory = 'eval:doc.retained_interest_pct > 0'
+    expected = {
+        "retained_interest_method": ("Select", None),
+        "retained_interest_fair_value": ("Currency", None),
+        "retained_interest_currency": ("Link", "ISO Currency"),
+        "retained_ownership_period": ("Link", "Ownership Period"),
+    }
+    for fn, (ftype, options) in expected.items():
+        f = fields[fn]
+        assert f["fieldtype"] == ftype, fn
+        assert f.get("options") == options or options is None, fn
+        assert f.get("description"), f"{fn}: help text"
+        assert f["label"] == f["label"].title().replace("Of", "of") or f["label"][0].isupper(), fn
+        assert order.index("retained_interest_section") < order.index(fn) < tab_result_at, fn
+    assert fields["retained_interest_method"]["options"] == "\nequity\nnone"
+    for fn in ("retained_interest_method", "retained_interest_fair_value", "retained_interest_currency"):
+        assert fields[fn]["mandatory_depends_on"] == mandatory, fn
+        assert not fields[fn].get("reqd"), fn
+        assert "default" not in fields[fn], fn
+    assert fields["retained_ownership_period"]["read_only"] == 1
+    # the group-currency figure sits with the proceeds on the Result tab
+    group_fv = fields["retained_interest_fair_value_group"]
+    assert group_fv["fieldtype"] == "Currency" and group_fv["read_only"] == 1
+    assert order.index("tab_result") < order.index("retained_interest_fair_value_group")
 
 
 def test_proceeds_table_and_read_only_result():
@@ -221,6 +254,7 @@ ROOT_IFRS = {
 HEADER = {"consolidation_group": "ZZG", "disposed_entity": "ZZE", "disposal_date": "2025-12-31",
           "share_disposed_pct": 80, "retained_interest_pct": 0, "proceeds_currency": "EUR"}
 CASH_9000 = [{"component": "Cash", "amount": 9000, "currency": "EUR"}]
+ROOT_RETAINED = dict(ROOT_IFRS, retained_interest_account="ZZ1600")
 EUR_ONLY = lambda currency: 1.0 if currency == "EUR" else None  # noqa: E731
 
 
@@ -267,11 +301,128 @@ def test_at_least_one_proceeds_line_and_no_negative_amount():
     assert any("Proceeds line 1 (Cash)" in s and "below 0" in s for s in found), found
 
 
-def test_a_retained_interest_is_refused_by_the_sentence():
+RETAINED = dict(HEADER, share_disposed_pct=60, retained_interest_pct=20,
+                retained_interest_method="equity", retained_interest_fair_value=360,
+                retained_interest_currency="EUR")
+
+
+def test_a_disposal_that_keeps_an_interest_is_accepted_when_share_plus_retained_is_the_holding():
     m = _model()
-    header = dict(HEADER, share_disposed_pct=60, retained_interest_pct=20)
-    found = m.problems(header, CASH_9000, ROOT_IFRS, _facts())
-    assert any(RETAINED_SENTENCE in s for s in found), found
+    assert m.problems(RETAINED, CASH_9000, ROOT_RETAINED, _facts()) == []
+    for method in ("equity", "none"):
+        assert m.problems(dict(RETAINED, retained_interest_method=method), CASH_9000, ROOT_RETAINED, _facts()) == []
+    assert not any("not supported yet" in s for s in m.problems(RETAINED, CASH_9000, ROOT_RETAINED, _facts()))
+
+
+def test_share_plus_retained_must_equal_the_holding():
+    m = _model()
+    found = m.problems(dict(RETAINED, retained_interest_pct=10), CASH_9000, ROOT_RETAINED, _facts())
+    assert any("Share Sold 60% plus Retained Interest 10% must equal the group's current holding "
+               "of 80% in ZZE" in s for s in found), found
+    # no retained interest: the share sold alone must be the holding
+    found = m.problems(dict(HEADER, share_disposed_pct=60), CASH_9000, ROOT_IFRS, _facts())
+    assert any("Share Sold 60% plus Retained Interest 0% must equal" in s for s in found), found
+
+
+def test_a_negative_retained_interest_is_refused():
+    m = _model()
+    found = m.problems(dict(RETAINED, retained_interest_pct=-5), CASH_9000, ROOT_RETAINED, _facts())
+    assert any("Retained Interest must not be below 0" in s for s in found), found
+
+
+def test_a_retained_interest_needs_a_method_a_fair_value_and_a_currency():
+    m = _model()
+    found = m.problems(dict(RETAINED, retained_interest_method=""), CASH_9000, ROOT_RETAINED, _facts())
+    assert any("Retained Interest Method is required when an interest is retained (equity or none)" in s
+               for s in found), found
+    found = m.problems(dict(RETAINED, retained_interest_method="fvtpl"), CASH_9000, ROOT_RETAINED, _facts())
+    assert any('Retained Interest Method "fvtpl" is not one of equity, none' in s for s in found), found
+    found = m.problems(dict(RETAINED, retained_interest_fair_value=None), CASH_9000, ROOT_RETAINED, _facts())
+    assert any("Retained Interest Fair Value is required when an interest is retained" in s for s in found), found
+    found = m.problems(dict(RETAINED, retained_interest_fair_value=-1), CASH_9000, ROOT_RETAINED, _facts())
+    assert any("Retained Interest Fair Value must not be below 0" in s for s in found), found
+    found = m.problems(dict(RETAINED, retained_interest_currency=""), CASH_9000, ROOT_RETAINED, _facts())
+    assert any("Retained Interest Currency is required when an interest is retained" in s for s in found), found
+
+
+def test_with_no_retained_interest_a_currency_left_set_is_refused():
+    """PR #759 finding 3: the currency goes with a retained interest only."""
+    m = _model()
+    found = m.problems(dict(HEADER, retained_interest_currency="EUR"), CASH_9000, ROOT_IFRS, _facts())
+    assert any("Retained Interest Currency must be blank when Retained Interest % is 0" in s
+               for s in found), found
+    assert m.problems(dict(HEADER, retained_interest_currency=""), CASH_9000, ROOT_IFRS, _facts()) == []
+
+
+def test_a_fair_value_of_zero_is_allowed():
+    m = _model()
+    assert m.problems(dict(RETAINED, retained_interest_fair_value=0), CASH_9000, ROOT_RETAINED, _facts()) == []
+
+
+def test_with_no_retained_interest_a_method_or_fair_value_left_set_is_refused():
+    m = _model()
+    found = m.problems(dict(HEADER, retained_interest_method="equity"), CASH_9000, ROOT_IFRS, _facts())
+    assert any("Retained Interest Method must be blank when Retained Interest % is 0" in s for s in found), found
+    found = m.problems(dict(HEADER, retained_interest_fair_value=100), CASH_9000, ROOT_IFRS, _facts())
+    assert any("Retained Interest Fair Value must be blank when Retained Interest % is 0" in s
+               for s in found), found
+    assert m.problems(dict(HEADER, retained_interest_method="", retained_interest_fair_value=0),
+                      CASH_9000, ROOT_IFRS, _facts()) == []
+
+
+def test_the_retained_interest_account_is_required_when_an_interest_is_retained():
+    m = _model()
+    root = dict(ROOT_RETAINED, retained_interest_account="")
+    found = m.problems(RETAINED, CASH_9000, root, _facts())
+    assert any("Retained Interest Account is required" in s for s in found), found
+    # a plain full disposal does not need it
+    assert m.problems(HEADER, CASH_9000, dict(ROOT_IFRS, retained_interest_account=""), _facts()) == []
+
+
+PRORATE_REFUSAL = (
+    "Business Disposal: Disposing of a partly owned subsidiary part-way through a period is not "
+    "supported yet under Pro-rate by days; set Partial Period Treatment to Whole period or "
+    "dispose of it at a period end."
+)
+
+
+def test_a_partly_owned_subsidiary_disposed_mid_period_under_prorate_is_refused_by_name():
+    m = _model()
+    root = dict(ROOT_RETAINED, partial_period_treatment="Pro-rate by days")
+    facts = _facts(current_holding_pct=80, disposal_period_end="2025-12-31")
+    header = dict(RETAINED, disposal_date="2025-12-15")
+    assert PRORATE_REFUSAL in m.problems(header, CASH_9000, root, facts)
+    # at the period end, wholly owned, or another treatment: not refused
+    assert PRORATE_REFUSAL not in m.problems(dict(header, disposal_date="2025-12-31"), CASH_9000, root, facts)
+    full = dict(HEADER, share_disposed_pct=100, disposal_date="2025-12-15")
+    assert PRORATE_REFUSAL not in m.problems(full, CASH_9000, root, _facts(current_holding_pct=100,
+                                             disposal_period_end="2025-12-31"))
+    whole = dict(root, partial_period_treatment="Whole period")
+    assert PRORATE_REFUSAL not in m.problems(header, CASH_9000, whole, facts)
+    # the period end is unknown: the rule cannot fire (the controller always supplies it)
+    assert PRORATE_REFUSAL not in m.problems(header, CASH_9000, root, _facts(current_holding_pct=80))
+
+
+def test_totals_translates_the_retained_fair_value_at_the_closing_rate():
+    m = _model()
+    rate = lambda c: {"EUR": 1.0, "USD": 0.9}[c]  # noqa: E731
+    header = dict(RETAINED, retained_interest_fair_value=400, retained_interest_currency="USD")
+    result = m.totals(header, CASH_9000, rate)
+    assert result["retained_interest_fair_value_group"] == Decimal("360.00")
+    # nothing retained: zero, and no rate is needed for a blank currency
+    assert m.totals(HEADER, CASH_9000, rate)["retained_interest_fair_value_group"] == Decimal("0.00")
+    try:
+        m.totals(dict(header, retained_interest_currency="GBP"), CASH_9000, rate)
+    except (ValueError, KeyError):
+        pass
+    else:
+        raise AssertionError("expected a refusal for a currency with no rate")
+    try:
+        m.totals(header, CASH_9000, EUR_ONLY)
+    except ValueError as e:
+        assert "USD" in str(e)
+    else:
+        raise AssertionError("expected ValueError")
 
 
 def test_the_share_must_equal_the_groups_current_holding():
@@ -282,7 +433,7 @@ def test_the_share_must_equal_the_groups_current_holding():
     assert any("no Ownership Period" in s and "ZZE" in s and "2025-12-31" in s for s in found), found
     for bad in (0, -1, 101, None, ""):
         found = m.problems(dict(HEADER, share_disposed_pct=bad), CASH_9000, ROOT_IFRS, _facts(current_holding_pct=bad))
-        assert any("Share Disposed must be above 0 and at most 100" in s for s in found), (bad, found)
+        assert any("Share Sold must be above 0 and at most 100" in s for s in found), (bad, found)
 
 
 def test_the_policy_and_the_disposal_accounts_are_checked():
@@ -437,7 +588,7 @@ PERIOD_DEC_2025 = {"fiscal_year": 2025, "fiscal_period": 12, "period_code": "P12
                    "period_type": "Regular", "start_date": "2025-12-01", "end_date": "2025-12-31"}
 #: name -> (status, is_group, account_type)
 ACCOUNTS = {"ZZ1800": ("Published", 0, "Asset"), "ZZ4950": ("Published", 0, "Revenue"),
-            "ZZ1900": ("Published", 0, "Asset")}
+            "ZZ1900": ("Published", 0, "Asset"), "ZZ1600": ("Published", 0, "Asset")}
 HOLDING_80 = {"name": "OP-ZZG-ZZE-2020-01-01", "consolidation_group": "ZZG", "data_area_id": "ZZE",
               "effective_date": "2020-01-01", "end_date": None, "ownership_pct": 80,
               "consolidation_method": "full", "docstatus": 1}
@@ -463,6 +614,9 @@ class _Site:
         #: the other Business Disposal documents on the site: {name, ownership_period, docstatus}
         self.disposals = [dict(d) for d in (disposals or [])]
         self.synced, self.opened, self.flag_at_write, self.loaded = [], [], [], []
+        #: konsolidat#310 S5: periods the controller created, and the order of
+        #: every write to a period (insert, submit, cancel, db_set)
+        self.created, self.events = [], []
         site = self
         M.frappe.flags = types.SimpleNamespace(from_business_combination=False)
         M.frappe.db = types.SimpleNamespace(sql=self._sql, get_value=self._get_value, exists=self._exists)
@@ -531,7 +685,7 @@ class _Site:
             rows = [_Row(r) for r in self.ownership if _match(r, filters or {})]
             if order_by:
                 field, _, direction = order_by.partition(" ")
-                rows.sort(key=lambda r: _getdate(r[field]) if field.endswith("_date") else r[field],
+                rows.sort(key=lambda r: _getdate(r[field]) if field.endswith("_date") else (r.get(field) or ""),
                           reverse=direction.strip().lower() == "desc")
             return rows[:limit_page_length] if limit_page_length else rows
         raise AssertionError(f"unexpected get_all on {doctype}")
@@ -542,6 +696,8 @@ class _Site:
         return next((row["name"] for row in self.ownership if _match(row, filters)), None)
 
     def _get_doc(self, doctype, name=None):
+        if isinstance(doctype, dict):
+            return self._new_doc(dict(doctype))
         assert doctype == "Ownership Period", doctype
         for row in self.ownership:
             if row["name"] == name:
@@ -551,12 +707,48 @@ class _Site:
 
                 def db_set(field, value, *a, **k):
                     site.flag_at_write.append(M.frappe.flags.from_business_combination)
+                    site.events.append(("db_set", doc.name, field))
                     original(field, value)
 
+                def cancel():
+                    site.flag_at_write.append(M.frappe.flags.from_business_combination)
+                    site.events.append(("cancel", doc.name))
+                    doc.docstatus = 2
+                    next(r for r in site.ownership if r["name"] == doc.name)["docstatus"] = 2
+
                 doc.db_set = db_set
+                doc.cancel = cancel
                 self.loaded.append(doc)
                 return doc
         raise AssertionError(f"no Ownership Period {name}")
+
+    def _new_doc(self, fields):
+        """``frappe.get_doc({...})``: a new Ownership Period. ``insert`` names
+        it as the period's ``autoname`` would (``…-1`` when it amends a
+        cancelled one) and adds it to the site; ``submit`` marks it submitted."""
+        assert fields.pop("doctype") == "Ownership Period", fields
+        doc = _OwnershipPeriodDoc(**fields)
+        site = self
+
+        def insert(*a, **k):
+            site.flag_at_write.append(M.frappe.flags.from_business_combination)
+            date = _getdate(doc.effective_date).isoformat()
+            doc.name = (f"{doc.amended_from}-1" if doc.get("amended_from")
+                        else f"OP-{doc.owner_node}-{doc.data_area_id}-{date}")
+            doc.docstatus = 0
+            site.ownership.append({**{k: v for k, v in doc.__dict__.items() if k != "db_sets"}})
+            site.events.append(("insert", doc.name))
+            return doc
+
+        def submit(*a, **k):
+            site.flag_at_write.append(M.frappe.flags.from_business_combination)
+            doc.docstatus = 1
+            next(r for r in site.ownership if r["name"] == doc.name)["docstatus"] = 1
+            site.events.append(("submit", doc.name))
+
+        doc.insert, doc.submit = insert, submit
+        self.created.append(doc)
+        return doc
 
 
 def _deal(**over):
@@ -583,6 +775,20 @@ def test_validate_computes_the_total_proceeds():
     deal = _deal()
     deal.validate()
     assert deal.total_proceeds == 9000.0
+
+
+def test_validate_translates_the_retained_fair_value_and_accepts_a_retained_disposal():
+    _Site(root=dict(ROOT_RETAINED))
+    deal = _deal(share_disposed_pct=60, retained_interest_pct=20, retained_interest_method="equity",
+                 retained_interest_fair_value=360, retained_interest_currency="EUR")
+    deal.validate()
+    assert deal.retained_interest_fair_value_group == 360.0
+
+
+def test_validate_refuses_a_partly_owned_mid_period_disposal_under_prorate():
+    _Site(root=dict(ROOT_RETAINED, partial_period_treatment="Pro-rate by days"))
+    message = _refused(_deal(disposal_date="2025-12-15").validate)
+    assert "not supported yet under Pro-rate by days" in message
 
 
 JOINT_OPERATION = dict(HOLDING_80, name="OP-ZZG-ZZE-2020-01-01", owner_node="CG-ZZG-",
@@ -692,8 +898,9 @@ def test_validate_refuses_a_group_without_a_root():
 
 def test_validate_throws_the_models_sentences():
     _Site()
-    message = _refused(_deal(share_disposed_pct=60, retained_interest_pct=20).validate)
-    assert RETAINED_SENTENCE in message
+    message = _refused(_deal(share_disposed_pct=60, retained_interest_pct=10, retained_interest_method="equity",
+                             retained_interest_fair_value=1, retained_interest_currency="EUR").validate)
+    assert "plus Retained Interest 10% must equal" in message
     _Site()
     message = _refused(_deal(share_disposed_pct=60).validate)
     assert "current holding" in message and "80" in message
@@ -1023,7 +1230,9 @@ def test_field_maps_follow_the_ddl_column_order():
     assert M.BusinessDisposal.CH_TABLE == HEADER_TABLE
     assert tuple(M.BusinessDisposal.CH_FIELD_MAP) == (
         "name", "consolidation_group", "disposed_entity", "disposal_date", "share_disposed_pct",
-        "retained_interest_pct", "proceeds_currency", "total_proceeds", "ownership_period")
+        "retained_interest_pct", "proceeds_currency", "total_proceeds", "ownership_period",
+        "retained_interest_fair_value", "retained_interest_currency", "retained_interest_method",
+        "retained_ownership_period")
     child = M.BusinessDisposal.CHILD_CONTROLLERS[CHILD_NAME]
     assert child.CH_TABLE == CHILD_TABLE
     assert tuple(child.CH_FIELD_MAP) == ("parent", "idx", "component", "amount", "currency",
@@ -1157,3 +1366,207 @@ def test_submit_and_cancel_request_the_scenarios_build():
     del requests[:]
     deal.on_cancel()
     assert requests == [("Business Disposal", "on_cancel", "scenarios")]
+
+
+# -- konsolidat#310 S5: the retained interest's successor Ownership Period -----------
+# Q2 B (Deepak Pai, 22 Nov 2026; build answers 5 Dec 2026): a disposal that
+# keeps a stake closes the holding on the disposal date, as a full disposal
+# does, and starts a successor period for the kept stake on the next day, at
+# the retained %, under the declared method. Cancel undoes both, successor first.
+
+SUCCESSOR = "OP-CG-ZZG-ZZE-2026-01-01"
+
+
+def _retained_deal(**over):
+    fields = dict(share_disposed_pct=60, retained_interest_pct=20, retained_interest_method="equity",
+                  retained_interest_fair_value=360, retained_interest_currency="EUR",
+                  disposer_node="CG-ZZG")
+    fields.update(over)
+    return _deal(**fields)
+
+
+def _retained_site(**over):
+    return _Site(root=dict(ROOT_RETAINED), ownership=[dict(HOLDING_80, owner_node="CG-ZZG")], **over)
+
+
+def test_on_submit_with_a_retained_interest_inserts_and_submits_the_successor():
+    site = _retained_site()
+    deal = _retained_deal()
+    deal.on_submit()
+    assert len(site.created) == 1
+    successor = site.created[0]
+    assert successor.owner_node == "CG-ZZG"
+    assert successor.consolidation_group == "ZZG" and successor.data_area_id == "ZZE"
+    assert _getdate(successor.effective_date) == datetime.date(2026, 1, 1)
+    assert successor.get("end_date") is None, "open-ended, as the closed period had been"
+    assert successor.ownership_pct == 20.0
+    assert successor.consolidation_method == "equity"
+    assert successor.get("supersedes") is None, "the disposal ends the holding itself"
+    # the holding is closed first, then the successor is inserted and submitted
+    kinds = [e[0] for e in site.events]
+    assert kinds.index("insert") > max(i for i, k in enumerate(kinds) if k == "db_set")
+    assert site.events[-2:] == [("insert", SUCCESSOR), ("submit", SUCCESSOR)]
+    # created under the deal's flag, like a Business Combination's period
+    assert site.flag_at_write and all(site.flag_at_write)
+    assert M.frappe.flags.from_business_combination is False
+    assert ("retained_ownership_period", SUCCESSOR) in deal.db_sets
+    assert ("ownership_period", "OP-ZZG-ZZE-2020-01-01") in deal.db_sets
+
+
+def test_the_successor_takes_the_declared_method_none_as_none():
+    """An IFRS 9 stake (method none) is still a link at the retained %: the
+    warehouse reads it as held, not consolidated, and not an exit."""
+    site = _retained_site()
+    _retained_deal(retained_interest_method="none").on_submit()
+    assert site.created[0].consolidation_method == "none"
+
+
+def test_the_successor_ends_where_the_closed_period_had_ended():
+    """A holding that already ended after the disposal date (a planned step)
+    hands that end to the successor; the closed period itself ends on the
+    disposal date."""
+    site = _Site(root=dict(ROOT_RETAINED),
+                 ownership=[dict(HOLDING_80, owner_node="CG-ZZG", end_date="2026-06-30")])
+    _retained_deal().on_submit()
+    assert str(site.created[0].end_date) == "2026-06-30"
+
+
+def test_the_successor_falls_back_to_the_closed_periods_owner_when_no_disposer_is_set():
+    site = _retained_site()
+    _retained_deal(disposer_node=None).on_submit()
+    assert site.created[0].owner_node == "CG-ZZG"
+
+
+def test_a_reapproved_disposal_amends_its_cancelled_successor():
+    """Approve, cancel, amend, approve: the first successor still holds the
+    name, so the new one is recorded as its amendment (as Business Combination
+    does for the period it creates)."""
+    cancelled = {"name": SUCCESSOR, "consolidation_group": "ZZG", "data_area_id": "ZZE",
+                 "owner_node": "CG-ZZG", "effective_date": "2026-01-01", "end_date": None,
+                 "ownership_pct": 20, "consolidation_method": "equity", "docstatus": 2}
+    site = _Site(root=dict(ROOT_RETAINED), ownership=[dict(HOLDING_80, owner_node="CG-ZZG"), cancelled])
+    deal = _retained_deal()
+    deal.on_submit()
+    assert site.created[0].amended_from == SUCCESSOR
+    assert ("retained_ownership_period", SUCCESSOR + "-1") in deal.db_sets
+
+
+def test_no_successor_when_nothing_is_retained():
+    site = _Site()
+    deal = _deal()
+    deal.on_submit()
+    assert site.created == []
+    # always written: an amend copies the field even with no_copy, so a stale
+    # link from the amended-from disposal is cleared (PR #759 finding 1b)
+    assert ("retained_ownership_period", None) in deal.db_sets
+    assert not any(e[0] in ("insert", "submit", "cancel") for e in site.events)
+
+
+def test_on_cancel_cancels_the_successor_first_then_reopens_the_closed_period():
+    site = _retained_site()
+    deal = _retained_deal()
+    deal.on_submit()
+    del site.events[:]
+    del site.flag_at_write[:]
+    deal.on_cancel()
+    assert site.events[0] == ("cancel", SUCCESSOR)
+    reopen = [e for e in site.events[1:] if e[0] == "db_set"]
+    assert reopen and all(e[1] == "OP-ZZG-ZZE-2020-01-01" for e in reopen)
+    assert len(reopen) == len(site.events) - 1
+    assert site.flag_at_write and all(site.flag_at_write)
+    assert M.frappe.flags.from_business_combination is False
+    assert next(r for r in site.ownership if r["name"] == SUCCESSOR)["docstatus"] == 2
+
+
+def test_on_cancel_skips_a_successor_already_cancelled_or_gone():
+    site = _retained_site()
+    deal = _retained_deal(docstatus=1, ownership_period="OP-ZZG-ZZE-2020-01-01",
+                          retained_ownership_period="OP-GONE")
+    deal.on_cancel()
+    assert not any(e[0] == "cancel" for e in site.events)
+    cancelled = {"name": SUCCESSOR, "consolidation_group": "ZZG", "data_area_id": "ZZE",
+                 "owner_node": "CG-ZZG", "effective_date": "2026-01-01", "docstatus": 2}
+    site = _Site(root=dict(ROOT_RETAINED), ownership=[dict(HOLDING_80, owner_node="CG-ZZG"), cancelled])
+    _retained_deal(docstatus=1, ownership_period="OP-ZZG-ZZE-2020-01-01",
+                   retained_ownership_period=SUCCESSOR).on_cancel()
+    assert not any(e[0] == "cancel" for e in site.events)
+
+
+def test_before_cancel_does_not_count_its_own_successor_as_a_later_period():
+    closed = dict(HOLDING_80, owner_node="CG-ZZG", end_date="2025-12-31", is_disposal=1,
+                  disposal_date="2025-12-31", disposal_price=9000)
+    successor = {"name": SUCCESSOR, "consolidation_group": "ZZG", "data_area_id": "ZZE",
+                 "owner_node": "CG-ZZG", "effective_date": "2026-01-01", "end_date": None,
+                 "ownership_pct": 20, "consolidation_method": "equity", "docstatus": 1}
+    site = _Site(root=dict(ROOT_RETAINED), ownership=[closed, successor])
+    _retained_deal(docstatus=1, ownership_period="OP-ZZG-ZZE-2020-01-01",
+                   retained_ownership_period=SUCCESSOR).before_cancel()
+    assert site.opened
+    # any OTHER later period still refuses, and the successor is not named
+    later = dict(successor, name="OP-CG-ZZG-ZZE-2026-07-01", effective_date="2026-07-01")
+    _Site(root=dict(ROOT_RETAINED), ownership=[closed, successor, later])
+    message = _refused(_retained_deal(docstatus=1, ownership_period="OP-ZZG-ZZE-2020-01-01",
+                                      retained_ownership_period=SUCCESSOR).before_cancel)
+    assert "OP-CG-ZZG-ZZE-2026-07-01" in message
+    assert SUCCESSOR not in message
+
+
+def test_the_retained_ownership_period_field_is_not_copied():
+    """PR #759 finding 1a: a duplicate must not carry another deal's successor."""
+    assert _fields(_json("business_disposal"))["retained_ownership_period"].get("no_copy") == 1
+
+
+def test_on_submit_clears_a_stale_link_when_nothing_is_kept():
+    """Finding 1b: amend-to-full copies the link even with no_copy; the
+    approval overwrites it."""
+    _retained_site()
+    deal = _deal(retained_ownership_period=SUCCESSOR)
+    deal.on_submit()
+    assert ("retained_ownership_period", None) in deal.db_sets
+
+
+def test_a_duplicated_full_disposal_neither_cancels_nor_excludes_another_deals_successor():
+    """Finding 1c: BD-B (full disposal, linking BD-A's successor) is not the
+    parent of OP-X: its cancel leaves OP-X alone and the later-period gate
+    still names it."""
+    closed = dict(HOLDING_80, owner_node="CG-ZZG", end_date="2025-12-31", is_disposal=1,
+                  disposal_date="2025-12-31", disposal_price=9000)
+    successor = {"name": SUCCESSOR, "consolidation_group": "ZZG", "data_area_id": "ZZE",
+                 "owner_node": "CG-ZZG", "effective_date": "2026-01-01", "end_date": None,
+                 "ownership_pct": 20, "consolidation_method": "equity", "docstatus": 1}
+    # starts 2026-03-01, not the day after BD-B's disposal
+    successor = dict(successor, effective_date="2026-03-01")
+    site = _Site(root=dict(ROOT_RETAINED), ownership=[closed, successor])
+    bd_b = _deal(docstatus=1, ownership_period="OP-ZZG-ZZE-2020-01-01",
+                 disposer_node="CG-ZZG", retained_ownership_period=SUCCESSOR)
+    bd_b.on_cancel()
+    assert not any(e[0] == "cancel" for e in site.events)
+    assert next(r for r in site.ownership if r["name"] == SUCCESSOR)["docstatus"] == 1
+    message = _refused(bd_b.before_cancel)
+    assert SUCCESSOR in message
+    # another owner is not this deal's successor either
+    site = _Site(root=dict(ROOT_RETAINED), ownership=[closed, dict(successor, owner_node="CG-OTHER")])
+    _retained_deal(docstatus=1, ownership_period="OP-ZZG-ZZE-2020-01-01",
+                   retained_ownership_period=SUCCESSOR).on_cancel()
+    assert not any(e[0] == "cancel" for e in site.events)
+
+
+def test_before_cancel_names_a_later_disposal_of_the_kept_stake():
+    """Finding 2: BD-2 sold the kept stake (links OP-X); BD-1 cannot be
+    cancelled before it, and the sentence says so."""
+    closed = dict(HOLDING_80, owner_node="CG-ZZG", end_date="2025-12-31", is_disposal=1,
+                  disposal_date="2025-12-31", disposal_price=9000)
+    successor = {"name": SUCCESSOR, "consolidation_group": "ZZG", "data_area_id": "ZZE",
+                 "owner_node": "CG-ZZG", "effective_date": "2026-01-01", "end_date": "2026-06-30",
+                 "ownership_pct": 20, "consolidation_method": "equity", "docstatus": 1,
+                 "is_disposal": 1}
+    other = {"name": "BD-ZZG-ZZE-2026-06-30", "ownership_period": SUCCESSOR, "docstatus": 1}
+    _Site(root=dict(ROOT_RETAINED), ownership=[closed, successor], disposals=[other])
+    deal = _retained_deal(docstatus=1, ownership_period="OP-ZZG-ZZE-2020-01-01",
+                          retained_ownership_period=SUCCESSOR)
+    message = _refused(deal.before_cancel)
+    assert "BD-ZZG-ZZE-2026-06-30" in message and "cancel" in message.lower()
+    # a cancelled later disposal does not block
+    _Site(root=dict(ROOT_RETAINED), ownership=[closed, successor],
+          disposals=[dict(other, docstatus=2)])
+    deal.before_cancel()

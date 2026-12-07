@@ -8,6 +8,17 @@
 frappe.ui.form.on("Business Disposal", {
 	consolidation_group: prefill_disposer,
 	disposed_entity: prefill_disposer,
+	retained_interest_pct(frm) {
+		// the one default: the kept stake is valued in the proceeds currency
+		if (frm.doc.retained_interest_pct > 0 && !frm.doc.retained_interest_currency
+			&& frm.doc.proceeds_currency && frm.doc.docstatus === 0) {
+			frm.set_value("retained_interest_currency", frm.doc.proceeds_currency);
+		} else if (!(frm.doc.retained_interest_pct > 0) && frm.doc.retained_interest_currency
+			&& frm.doc.docstatus === 0) {
+			// the server refuses a currency on a 0% stake; clear it here
+			frm.set_value("retained_interest_currency", "");
+		}
+	},
 });
 
 function prefill_disposer(frm) {

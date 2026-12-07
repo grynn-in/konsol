@@ -62,16 +62,16 @@
   {
    "fieldname": "share_disposed_pct",
    "fieldtype": "Percent",
-   "label": "Share Disposed %",
+   "label": "Share Sold %",
    "reqd": 1,
    "in_list_view": 1,
-   "description": "Must equal the group's current holding in the entity on the disposal date: only a full disposal is supported."
+   "description": "The share of the entity that is sold, above 0. Share Sold plus Retained Interest must equal the group's current holding in the entity on the disposal date."
   },
   {
    "fieldname": "retained_interest_pct",
    "fieldtype": "Percent",
    "label": "Retained Interest %",
-   "description": "Must be 0. Partial disposals that keep an interest are not supported yet; dispose of the full holding or record the change as an ownership step."
+   "description": "The share of the entity the group keeps after the sale. Leave it at 0 for a full disposal. When above 0, the Retained Interest section below is required."
   },
   {
    "fieldname": "proceeds_currency",
@@ -88,6 +88,45 @@
    "options": "Ownership Period",
    "read_only": 1,
    "description": "Closed on approval: the entity's Ownership Period covering the disposal date ends on it."
+  },
+  {
+   "fieldname": "retained_interest_section",
+   "fieldtype": "Section Break",
+   "label": "Retained Interest",
+   "depends_on": "eval:doc.retained_interest_pct > 0",
+   "description": "The stake the group keeps after control is lost. It is measured at fair value on the disposal date and carried on the Retained Interest Account of the group root."
+  },
+  {
+   "fieldname": "retained_interest_method",
+   "fieldtype": "Select",
+   "label": "Retained Interest Method",
+   "options": "\nequity\nnone",
+   "mandatory_depends_on": "eval:doc.retained_interest_pct > 0",
+   "description": "How the kept stake is reported afterwards: equity (equity method, the group takes its share of profit) or none (held as a financial asset, not remeasured)."
+  },
+  {
+   "fieldname": "retained_interest_fair_value",
+   "fieldtype": "Currency",
+   "label": "Retained Interest Fair Value",
+   "mandatory_depends_on": "eval:doc.retained_interest_pct > 0",
+   "description": "The fair value of the kept stake on the disposal date, in the currency below. A value of 0 is allowed; the warehouse names it by a warning."
+  },
+  {
+   "fieldname": "retained_interest_currency",
+   "fieldtype": "Link",
+   "label": "Retained Interest Currency",
+   "options": "ISO Currency",
+   "mandatory_depends_on": "eval:doc.retained_interest_pct > 0",
+   "description": "Pre-filled from the Proceeds Currency. Translated to the group currency at the disposal period's Closing rate."
+  },
+  {
+   "fieldname": "retained_ownership_period",
+   "fieldtype": "Link",
+   "label": "Retained Ownership Period",
+   "no_copy": 1,
+   "options": "Ownership Period",
+   "read_only": 1,
+   "description": "The Ownership Period that starts on the day after the disposal for the kept stake. Set when the disposal is approved."
   },
   {
    "fieldname": "proceeds_section",
@@ -119,6 +158,13 @@
    "label": "Total Proceeds",
    "read_only": 1,
    "description": "Sum of the proceeds lines translated at the disposal period's closing rate; posted to the group's Deal Settlement Account."
+  },
+  {
+   "fieldname": "retained_interest_fair_value_group",
+   "fieldtype": "Currency",
+   "label": "Retained Interest Fair Value (Group Currency)",
+   "read_only": 1,
+   "description": "The Retained Interest Fair Value translated at the disposal period's Closing rate; carried on the group's Retained Interest Account."
   },
   {
    "fieldname": "reopen_section",
