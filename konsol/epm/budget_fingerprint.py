@@ -80,6 +80,21 @@ def _ownership_links():
     return sorted(_rows("Ownership Period", {"docstatus": 1}, OWNERSHIP_FIELDS), key=lambda r: r["name"])
 
 
+DISPOSAL_FIELDS = ("name", "consolidation_group", "disposed_entity", "disposal_date",
+                   "retained_interest_pct", "retained_interest_fair_value", "retained_interest_currency",
+                   "retained_interest_method")
+
+
+def _business_disposals():
+    """Every submitted Business Disposal, by name (konsol#660 T8). A Percent
+    or Currency column is never NULL in effect (unset reads 0)."""
+    rows = sorted(_rows("Business Disposal", {"docstatus": 1}, DISPOSAL_FIELDS), key=lambda r: r["name"])
+    for r in rows:
+        r["retained_interest_pct"] = r.get("retained_interest_pct") or 0
+        r["retained_interest_fair_value"] = r.get("retained_interest_fair_value") or 0
+    return rows
+
+
 GROUP_POLICY_FIELDS = M.POLICY_FIELDS
 
 
@@ -139,6 +154,7 @@ def read_inputs(cycle, for_update=False):
         "historical_rates": historical,
         "ownership_links": _ownership_links(),
         "group_policy": _group_policy(),
+        "business_disposals": _business_disposals(),
         "dimensions": dims,
     }
 
@@ -172,14 +188,14 @@ def check_input_fingerprint(cycle):
         matches = False
         reason = "recipe"
         message = _("Budget Cycle {0}: stamped by fingerprint recipe {1}, now {2}. The recipe now also reads "
-                    "the group root's {3}, so the stamp cannot be compared: the Cycle reads as stale until it "
+                    "the group root's {3} and each Business Disposal's retained interest, so the stamp cannot be compared: the Cycle reads as stale until it "
                     "is re-approved.").format(cycle, stored.split(":", 1)[0], M.VERSION, M.policy_field_list())
     else:
         matches = False
         reason = "inputs"
         message = _("Budget Cycle {0}: an input has changed since Approve (an annual figure, an entry line, "
                     "a spread weight, the FY{1} Constant rate sheet or one of its rates, an ownership link, "
-                    "or the group root's {4}). Stamped {2}, now {3}.").format(
+                    "a Business Disposal's retained interest, or the group root's {4}). Stamped {2}, now {3}.").format(
                         cycle, doc.fiscal_year, stored, current, M.policy_field_list())
     return {"cycle": cycle, "docstatus": int(doc.docstatus or 0), "stored": stored, "current": current,
             "matches": matches, "reason": reason, "message": message}

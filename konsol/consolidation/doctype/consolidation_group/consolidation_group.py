@@ -283,7 +283,8 @@ class ConsolidationGroup(NestedSet):
     #: konsol#552 K7: the root's policy the budget reads (the ownership-exit
     #: layer and the consolidated budget TB are in the scenarios domain).
     BUDGET_POLICY_FIELDS = ("budget_exit_treatment", "partial_period_treatment",
-                            "exit_gain_loss_account", "disposal_gain_loss_account", "nci_account")
+                            "exit_gain_loss_account", "disposal_gain_loss_account", "nci_account",
+                            "retained_interest_account")
 
     def _policy_field_changed(self, field):
         """has_value_changed, with NULL and '' the same value: a column added

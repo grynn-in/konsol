@@ -141,6 +141,15 @@ def _tables():
              "owner_data_area_id": "", "ownership_pct": 10, "consolidation_method": "full",
              "effective_date": date(2026, 1, 1), "end_date": date(9999, 12, 31), "docstatus": 0},
         ],
+        "Business Disposal": [
+            {"name": "BD-1", "consolidation_group": "ZZGRP", "disposed_entity": "ZZNL",
+             "disposal_date": date(2027, 3, 31), "retained_interest_pct": 30,
+             "retained_interest_fair_value": 360, "retained_interest_currency": "USD",
+             "retained_interest_method": "equity", "docstatus": 1},
+            {"name": "BD-2", "consolidation_group": "ZZGRP", "disposed_entity": "ZZXX",
+             "disposal_date": date(2027, 3, 31), "retained_interest_pct": 0,
+             "retained_interest_fair_value": 0, "docstatus": 0},
+        ],
         "Consolidation Group": [
             {"name": "CG-ZZGRP-", "consolidation_group": "ZZGRP", "data_area_id": "", "is_group": 1,
              "budget_exit_treatment": "Follow ownership", "partial_period_treatment": "Pro-rate by days",
@@ -457,7 +466,19 @@ def test_the_reader_takes_the_policy_of_every_group_node_without_an_entity(env):
     assert [r["consolidation_group"] for r in inputs["group_policy"]] == ["ZZGRP"], "the root, not the entity node"
     assert set(inputs["group_policy"][0]) == {"consolidation_group", "budget_exit_treatment",
                                               "partial_period_treatment", "exit_gain_loss_account",
-                                              "disposal_gain_loss_account", "nci_account"}
+                                              "disposal_gain_loss_account", "nci_account",
+                                              "retained_interest_account"}
+
+
+def test_the_reader_takes_submitted_business_disposals_and_a_retained_fv_edit_reads_stale(env):
+    doc = env.cycle()
+    doc.before_submit()
+    inputs = env.reader.read_inputs(doc)
+    assert [r["name"] for r in inputs["business_disposals"]] == ["BD-1"], "submitted only"
+    assert env.reader.check_input_fingerprint(CYCLE)["matches"] is True
+    env.tables["Business Disposal"][0]["retained_interest_fair_value"] = 361
+    out = env.reader.check_input_fingerprint(CYCLE)
+    assert out["matches"] is False and out["reason"] == "inputs"
 
 
 def test_the_reader_skips_blank_policy_roots_and_takes_a_non_group_blank_entity_row(env):

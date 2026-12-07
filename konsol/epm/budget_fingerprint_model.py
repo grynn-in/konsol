@@ -34,7 +34,14 @@ every month as the actual rates arrive):
   and disposal prices are not hashed: a budget does not consume them;
 - the group roots' budget policy (konsol#552 K6, Q6 a, 5 Dec 2026):
   budget_exit_treatment, partial_period_treatment, exit_gain_loss_account,
-  disposal_gain_loss_account and nci_account.
+  disposal_gain_loss_account, nci_account and retained_interest_account
+  (v5);
+- every submitted Business Disposal's retained interest (konsol#660 T8, v5):
+  retained_interest_pct, retained_interest_fair_value, retained_interest_currency
+  and retained_interest_method, with the disposal's name, group, entity and
+  date. Built under the standing rule (Q4 (a) of the HMD on konsol#660), not
+  chosen by the product owner. The fingerprint did not read Business
+  Disposals before v5.
 
 Each row's text is hashed with its kind, and the hashes are summed mod
 2**256 (never XORed: two equal hashes would cancel), so the result is
@@ -56,7 +63,10 @@ from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 #: per-Cycle Rate Set and its rates (konsol#592 D2); every v2 stamp reads
 #: as stale until the Cycle is re-approved. v4: the group root's budget
 #: policy (konsol#552 K6, Q6 a, 5 Dec 2026); every v3 stamp reads as stale.
-VERSION = "v4"
+#: v5: the retained interest of each Business Disposal and the root's
+#: retained_interest_account (konsol#660 T8, standing rule); every v4 stamp
+#: reads as stale.
+VERSION = "v5"
 _MOD = 2 ** 256
 _SEP = "\x1f"
 
@@ -82,14 +92,19 @@ OWNERSHIP_VALUES = (("ownership_pct", 2),)
 #: an exit reads. No other group field is hashed. The same list as
 #: ConsolidationGroup.BUDGET_POLICY_FIELDS (a test pins that they agree).
 POLICY_FIELDS = ("budget_exit_treatment", "partial_period_treatment", "exit_gain_loss_account",
-                 "disposal_gain_loss_account", "nci_account")
+                 "disposal_gain_loss_account", "nci_account", "retained_interest_account")
 POLICY_GRAIN = ("consolidation_group",) + POLICY_FIELDS
 #: The DocType labels of POLICY_FIELDS, for messages that name what is read.
 POLICY_LABELS = {"budget_exit_treatment": "budget exit treatment",
                  "partial_period_treatment": "partial period treatment",
                  "exit_gain_loss_account": "exit gain/loss account",
                  "disposal_gain_loss_account": "disposal gain/loss account",
-                 "nci_account": "non-controlling interest account"}
+                 "nci_account": "non-controlling interest account",
+                 "retained_interest_account": "retained interest account"}
+#: A submitted Business Disposal's retained interest (konsol#660 T8).
+DISPOSAL_GRAIN = ("name", "consolidation_group", "disposed_entity", "disposal_date",
+                  "retained_interest_currency", "retained_interest_method")
+DISPOSAL_VALUES = (("retained_interest_pct", 2), ("retained_interest_fair_value", 2))
 
 
 def policy_field_list():
@@ -152,8 +167,8 @@ def _each(kind, rows, grain, values):
 
 
 def input_fingerprint(rate_sheets, annual_inputs, entry_lines, weights, historical_rates,
-                      ownership_links, dimensions=(), group_policy=()):
-    """The fingerprint of a Cycle's approved inputs: "v4:<64 hex>" (VERSION).
+                      ownership_links, dimensions=(), group_policy=(), business_disposals=()):
+    """The fingerprint of a Cycle's approved inputs: "v5:<64 hex>" (VERSION).
 
     ``rate_sheets`` are the approved Constant sheets of the Cycle's year, each
     ``{"name", "supersedes", "rows": [{from_currency, to_currency, rate,
@@ -166,9 +181,13 @@ def input_fingerprint(rate_sheets, annual_inputs, entry_lines, weights, historic
     hashed (konsol#552: a holding without budget rows can exit too).
     ``group_policy`` are the group roots, ``{"consolidation_group",
     "budget_exit_treatment", "partial_period_treatment",
-    "exit_gain_loss_account", "disposal_gain_loss_account", "nci_account"}``
-    each (konsol#552 K6): a change to the policy
+    "exit_gain_loss_account", "disposal_gain_loss_account", "nci_account",
+    "retained_interest_account"}`` each (konsol#552 K6): a change to the policy
     reads an Approved Budget as stale. Any other key on a root is not read.
+    ``business_disposals`` are the submitted Business Disposals, each
+    ``{name, consolidation_group, disposed_entity, disposal_date,
+    retained_interest_pct, retained_interest_fair_value,
+    retained_interest_currency, retained_interest_method}`` (konsol#660 T8).
     ``weights`` may hold every profile: only the profiles the
     annual rows name are hashed.
     """
@@ -192,5 +211,7 @@ def input_fingerprint(rate_sheets, annual_inputs, entry_lines, weights, historic
     for h in _each("ownership", ownership_links, OWNERSHIP_GRAIN, OWNERSHIP_VALUES):
         total += h
     for h in _each("group_policy", [r for r in (group_policy or ()) if has_policy(r)], POLICY_GRAIN, ()):
+        total += h
+    for h in _each("business_disposal", business_disposals or (), DISPOSAL_GRAIN, DISPOSAL_VALUES):
         total += h
     return "%s:%064x" % (VERSION, total % _MOD)
