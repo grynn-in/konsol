@@ -13,6 +13,10 @@ frappe.ui.form.on("Business Disposal", {
 		if (frm.doc.retained_interest_pct > 0 && !frm.doc.retained_interest_currency
 			&& frm.doc.proceeds_currency && frm.doc.docstatus === 0) {
 			frm.set_value("retained_interest_currency", frm.doc.proceeds_currency);
+		} else if (!(frm.doc.retained_interest_pct > 0) && frm.doc.retained_interest_currency
+			&& frm.doc.docstatus === 0) {
+			// the server refuses a currency on a 0% stake; clear it here
+			frm.set_value("retained_interest_currency", "");
 		}
 	},
 });

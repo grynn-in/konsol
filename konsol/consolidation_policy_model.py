@@ -68,7 +68,7 @@ ACCOUNT_FIELDS = (
     "acquisition_costs_account",
     # konsolidat#335: last, matching the warehouse column order.
     "exit_gain_loss_account",
-    # konsolidat#310: last. Its warehouse column is a later task (S1).
+    # konsolidat#310: last. Its warehouse column ships with it.
     "retained_interest_account",
 )
 

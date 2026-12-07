@@ -345,6 +345,15 @@ def test_a_retained_interest_needs_a_method_a_fair_value_and_a_currency():
     assert any("Retained Interest Currency is required when an interest is retained" in s for s in found), found
 
 
+def test_with_no_retained_interest_a_currency_left_set_is_refused():
+    """PR #759 finding 3: the currency goes with a retained interest only."""
+    m = _model()
+    found = m.problems(dict(HEADER, retained_interest_currency="EUR"), CASH_9000, ROOT_IFRS, _facts())
+    assert any("Retained Interest Currency must be blank when Retained Interest % is 0" in s
+               for s in found), found
+    assert m.problems(dict(HEADER, retained_interest_currency=""), CASH_9000, ROOT_IFRS, _facts()) == []
+
+
 def test_a_fair_value_of_zero_is_allowed():
     m = _model()
     assert m.problems(dict(RETAINED, retained_interest_fair_value=0), CASH_9000, ROOT_RETAINED, _facts()) == []
@@ -1447,7 +1456,9 @@ def test_no_successor_when_nothing_is_retained():
     deal = _deal()
     deal.on_submit()
     assert site.created == []
-    assert not any(field == "retained_ownership_period" for field, _ in deal.db_sets)
+    # always written: an amend copies the field even with no_copy, so a stale
+    # link from the amended-from disposal is cleared (PR #759 finding 1b)
+    assert ("retained_ownership_period", None) in deal.db_sets
     assert not any(e[0] in ("insert", "submit", "cancel") for e in site.events)
 
 
@@ -1498,3 +1509,64 @@ def test_before_cancel_does_not_count_its_own_successor_as_a_later_period():
                                       retained_ownership_period=SUCCESSOR).before_cancel)
     assert "OP-CG-ZZG-ZZE-2026-07-01" in message
     assert SUCCESSOR not in message
+
+
+def test_the_retained_ownership_period_field_is_not_copied():
+    """PR #759 finding 1a: a duplicate must not carry another deal's successor."""
+    assert _fields(_json("business_disposal"))["retained_ownership_period"].get("no_copy") == 1
+
+
+def test_on_submit_clears_a_stale_link_when_nothing_is_kept():
+    """Finding 1b: amend-to-full copies the link even with no_copy; the
+    approval overwrites it."""
+    _retained_site()
+    deal = _deal(retained_ownership_period=SUCCESSOR)
+    deal.on_submit()
+    assert ("retained_ownership_period", None) in deal.db_sets
+
+
+def test_a_duplicated_full_disposal_neither_cancels_nor_excludes_another_deals_successor():
+    """Finding 1c: BD-B (full disposal, linking BD-A's successor) is not the
+    parent of OP-X: its cancel leaves OP-X alone and the later-period gate
+    still names it."""
+    closed = dict(HOLDING_80, owner_node="CG-ZZG", end_date="2025-12-31", is_disposal=1,
+                  disposal_date="2025-12-31", disposal_price=9000)
+    successor = {"name": SUCCESSOR, "consolidation_group": "ZZG", "data_area_id": "ZZE",
+                 "owner_node": "CG-ZZG", "effective_date": "2026-01-01", "end_date": None,
+                 "ownership_pct": 20, "consolidation_method": "equity", "docstatus": 1}
+    # starts 2026-03-01, not the day after BD-B's disposal
+    successor = dict(successor, effective_date="2026-03-01")
+    site = _Site(root=dict(ROOT_RETAINED), ownership=[closed, successor])
+    bd_b = _deal(docstatus=1, ownership_period="OP-ZZG-ZZE-2020-01-01",
+                 disposer_node="CG-ZZG", retained_ownership_period=SUCCESSOR)
+    bd_b.on_cancel()
+    assert not any(e[0] == "cancel" for e in site.events)
+    assert next(r for r in site.ownership if r["name"] == SUCCESSOR)["docstatus"] == 1
+    message = _refused(bd_b.before_cancel)
+    assert SUCCESSOR in message
+    # another owner is not this deal's successor either
+    site = _Site(root=dict(ROOT_RETAINED), ownership=[closed, dict(successor, owner_node="CG-OTHER")])
+    _retained_deal(docstatus=1, ownership_period="OP-ZZG-ZZE-2020-01-01",
+                   retained_ownership_period=SUCCESSOR).on_cancel()
+    assert not any(e[0] == "cancel" for e in site.events)
+
+
+def test_before_cancel_names_a_later_disposal_of_the_kept_stake():
+    """Finding 2: BD-2 sold the kept stake (links OP-X); BD-1 cannot be
+    cancelled before it, and the sentence says so."""
+    closed = dict(HOLDING_80, owner_node="CG-ZZG", end_date="2025-12-31", is_disposal=1,
+                  disposal_date="2025-12-31", disposal_price=9000)
+    successor = {"name": SUCCESSOR, "consolidation_group": "ZZG", "data_area_id": "ZZE",
+                 "owner_node": "CG-ZZG", "effective_date": "2026-01-01", "end_date": "2026-06-30",
+                 "ownership_pct": 20, "consolidation_method": "equity", "docstatus": 1,
+                 "is_disposal": 1}
+    other = {"name": "BD-ZZG-ZZE-2026-06-30", "ownership_period": SUCCESSOR, "docstatus": 1}
+    _Site(root=dict(ROOT_RETAINED), ownership=[closed, successor], disposals=[other])
+    deal = _retained_deal(docstatus=1, ownership_period="OP-ZZG-ZZE-2020-01-01",
+                          retained_ownership_period=SUCCESSOR)
+    message = _refused(deal.before_cancel)
+    assert "BD-ZZG-ZZE-2026-06-30" in message and "cancel" in message.lower()
+    # a cancelled later disposal does not block
+    _Site(root=dict(ROOT_RETAINED), ownership=[closed, successor],
+          disposals=[dict(other, docstatus=2)])
+    deal.before_cancel()

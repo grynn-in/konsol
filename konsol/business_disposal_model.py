@@ -164,6 +164,8 @@ def _retained_problems(header, retained):
             found.append(f"{_PREFIX}Retained Interest Method must be blank when Retained Interest % is 0.")
         if not blank_value and _decimal(value) != 0:
             found.append(f"{_PREFIX}Retained Interest Fair Value must be blank when Retained Interest % is 0.")
+        if _text(_get(header, "retained_interest_currency")):
+            found.append(f"{_PREFIX}Retained Interest Currency must be blank when Retained Interest % is 0.")
     return found
 
 

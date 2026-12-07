@@ -186,6 +186,7 @@ class BusinessDisposal(Document):
         period = self._disposal_period()
         assert_open(period["fiscal_year"], period["fiscal_period"],
                     action="cancel a business disposal")
+        self._assert_successor_not_disposed()
         self._assert_no_later_ownership_period()
         # After the gates: the installed workflow's docstatus-2 state (#529).
         set_cancelled_state(self)
@@ -514,6 +515,8 @@ class BusinessDisposal(Document):
         amendment."""
         retained = float(self.get("retained_interest_pct") or 0)
         if retained <= 0:
+            # Always written: an amend copies the field even with no_copy.
+            self.db_set("retained_ownership_period", None)
             return
         method = _RETAINED_METHODS.get(self.get("retained_interest_method") or "")
         if not method:
@@ -562,14 +565,39 @@ class BusinessDisposal(Document):
         )
         return rows[0].name if rows else None
 
+    def _own_successor(self):
+        """The name of the submitted Ownership Period this deal started for
+        its kept stake, or None. The link alone is not proof (a duplicate or
+        an amend can carry another deal's): it must be this link's period
+        starting the day after the disposal, as
+        ``_start_retained_ownership_period`` builds it."""
+        name = self.get("retained_ownership_period")
+        if not name or not self.get("disposal_date"):
+            return None
+        filters = {**self._link_filters(), "name": name, "docstatus": 1,
+                   "effective_date": getdate(self.disposal_date) + datetime.timedelta(days=1)}
+        return frappe.db.exists("Ownership Period", filters)
+
+    def _later_disposal_of_successor(self, name):
+        """The name of an approved Business Disposal other than this one that
+        links ``name`` (as its holding, or as its own kept stake), or None."""
+        for field in ("ownership_period", "retained_ownership_period"):
+            filters = {field: name, "docstatus": 1}
+            if self.name:
+                filters["name"] = ["!=", self.name]
+            found = frappe.db.get_value("Business Disposal", filters, "name")
+            if found:
+                return found
+        return None
+
     def _cancel_retained_ownership_period(self):
         """Undo ``_start_retained_ownership_period``: cancel the successor
         while it is still submitted. Its own ``before_cancel`` keeps the
         closed-period gate over the periods it covers; its own ``on_cancel``
         re-syncs it. None, deleted or already cancelled: skip (the cancel
         must still go through)."""
-        name = self.get("retained_ownership_period")
-        if not name or not frappe.db.exists("Ownership Period", {"name": name, "docstatus": 1}):
+        name = self._own_successor()
+        if not name:
             return
         frappe.flags.from_business_combination = True
         try:
@@ -610,6 +638,18 @@ class BusinessDisposal(Document):
         return {"name": row.name, "ownership_pct": row.ownership_pct,
                 "is_disposal": row.is_disposal, "disposal_date": row.disposal_date}
 
+    def _assert_successor_not_disposed(self):
+        """A later disposal of the kept stake sits on the successor: this
+        cancel would cancel the successor under it (Frappe's back-link error).
+        Refuse by name instead."""
+        successor = self._own_successor()
+        other = self._later_disposal_of_successor(successor) if successor else None
+        if other:
+            frappe.throw(
+                f"{_PREFIX}{other} disposes of the stake this disposal kept ({successor}). "
+                f"Cancel {other} first."
+            )
+
     def _assert_no_later_ownership_period(self):
         """Reopening the closed period under a LATER submitted Ownership
         Period of the same node would make the two overlap (the disposal
@@ -618,8 +658,9 @@ class BusinessDisposal(Document):
         The retained interest's successor is not such a period: this cancel
         cancels it itself (``_cancel_retained_ownership_period``)."""
         filters = {**self._link_filters(), "docstatus": 1, "effective_date": [">", self.disposal_date]}
-        if self.get("retained_ownership_period"):
-            filters["name"] = ["!=", self.retained_ownership_period]
+        successor = self._own_successor()
+        if successor:
+            filters["name"] = ["!=", successor]
         later = frappe.get_all(
             "Ownership Period",
             filters=filters,

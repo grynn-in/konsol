@@ -123,6 +123,7 @@
    "fieldname": "retained_ownership_period",
    "fieldtype": "Link",
    "label": "Retained Ownership Period",
+   "no_copy": 1,
    "options": "Ownership Period",
    "read_only": 1,
    "description": "The Ownership Period that starts on the day after the disposal for the kept stake. Set when the disposal is approved."
