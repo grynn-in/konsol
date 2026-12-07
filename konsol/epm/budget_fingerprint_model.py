@@ -104,7 +104,7 @@ POLICY_LABELS = {"budget_exit_treatment": "budget exit treatment",
 #: A submitted Business Disposal's retained interest (konsol#660 T8).
 DISPOSAL_GRAIN = ("name", "consolidation_group", "disposed_entity", "disposal_date",
                   "retained_interest_currency", "retained_interest_method")
-DISPOSAL_VALUES = (("retained_interest_pct", 2), ("retained_interest_fair_value", 2))
+DISPOSAL_VALUES = (("retained_interest_pct", 2), ("retained_interest_fair_value", 4))
 
 
 def policy_field_list():
