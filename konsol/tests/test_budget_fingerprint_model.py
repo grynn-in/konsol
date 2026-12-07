@@ -376,6 +376,9 @@ def test_only_the_retained_fair_value_changing_changes_it():
         _fp(business_disposals=[_disposal(retained_interest_fair_value=360)])
     assert _fp(business_disposals=[_disposal(retained_interest_fair_value=360.01)]) != \
         _fp(business_disposals=[_disposal()])
+    # a 3-decimal currency (KWD, BHD) moves the stake by 0.001: hashed at the journal precision, 4 places (#353 C)
+    assert _fp(business_disposals=[_disposal(retained_interest_fair_value=360.001)]) != \
+        _fp(business_disposals=[_disposal()])
 
 
 def test_only_the_retained_interest_account_changing_changes_it():
