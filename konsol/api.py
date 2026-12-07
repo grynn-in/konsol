@@ -278,7 +278,13 @@ _PER_ROUND = {
 #: the group in the entity slot (as the consolidated reads are): an entity in
 #: two groups has a row in each group's currency, and read by entity the
 #: currencies added up (konsol#348 S6 KC1, gold_forecast_accuracy_group).
-_ENTITY_SLOT_COLUMN = {"epm_gold.gold_forecast_accuracy_group": "consolidation_group"}
+#: konsol#269 option E, final stage: the allocated P&L at group level is keyed
+#: the same way (one row set per group that consolidates the entity, in that
+#: group's currency), so its entity slot is the group too.
+_ENTITY_SLOT_COLUMN = {
+    "epm_gold.gold_forecast_accuracy_group": "consolidation_group",
+    "epm_gold.gold_cost_allocation_group_pnl": "consolidation_group",
+}
 
 #: Tables whose entity slot holds a Consolidation Group code: the two
 #: consolidated facts store the group in ``data_area_id``, and the accuracy
@@ -521,6 +527,8 @@ def _hierarchy_measure(scenario, measure):
     from konsol.hierarchy_query import _normalize_scenario
 
     scenario = _normalize_scenario(scenario)
+    if measure in _RENAMED_MEASURES:
+        return "", _renamed_measure_error(measure)
     measure = measure or default_measure_for_scenario(scenario)
     if not measure:
         return "", (
@@ -622,7 +630,7 @@ def _fact_with_node_error(fact, node):
     return None
 
 
-def _hierarchy_dimension_error(scenario, dim_names, cache=None):
+def _hierarchy_dimension_error(scenario, dim_names, cache=None, axis=None):
     """Why a hierarchy read cannot filter on ``dim_names``, or None (konsol#287
     review).
 
@@ -635,10 +643,23 @@ def _hierarchy_dimension_error(scenario, dim_names, cache=None):
     it. ``cache`` (a dict, one per batch) holds each scenario's (fact_name,
     dimensions, required dimensions). A scenario with no Dataset requires
     nothing; a read of it naming a dimension is refused, as before.
+
+    ``axis`` is the hierarchy's dimension (konsol#657). The node IS a member
+    of it, so a required dimension that is the axis is met by the node (the
+    allocated_pnl Dataset marks its allocation dimension required, and its
+    tree is built on that dimension). Naming the axis in ``dim_names`` beside
+    the node is refused: every rollup blanks the axis column at a node, so
+    the filter would match nothing and read 0.
     """
     from konsol.hierarchy_query import _normalize_scenario
 
     scenario = _normalize_scenario(scenario)
+    if axis and axis in dim_names:
+        return (
+            f"Dimension '{axis}' is the hierarchy's own axis: the node already "
+            f"names it. Drop {axis} from 'dimensions', or drop the node for a "
+            f"flat read."
+        )
     if cache is None:
         cache = {}
     if scenario not in cache:
@@ -661,7 +682,8 @@ def _hierarchy_dimension_error(scenario, dim_names, cache=None):
                 f"Invalid dimension '{name}' for fact '{fact_name}'. "
                 f"Allowed: {', '.join(sorted(declared)) or 'none'}"
             )
-    return _missing_required_dimensions_error(fact_name, required, dim_names)
+    return _missing_required_dimensions_error(
+        fact_name, set(required) - {axis}, dim_names)
 
 
 def _hierarchy_without_node_error(req):
@@ -722,6 +744,18 @@ def _apply_budget_dimensions(data, dims):
             data[name] = value
 
 
+# Measures a release renamed. A read naming the old one is refused with the new
+# name rather than answered through an alias (konsolidat#302: ytd_net_amount is
+# life-to-date, so it is cumulative_balance).
+_RENAMED_MEASURES = {"ytd_net_amount": "cumulative_balance"}
+
+
+def _renamed_measure_error(measure):
+    """The one refusal for a renamed measure, for the flat and hierarchy reads."""
+    new = _RENAMED_MEASURES[measure]
+    return f"Measure '{measure}' was renamed '{new}'. Name '{new}' in the formula; there is no alias."
+
+
 def _resolve_and_validate(fact_name, scenario, measure, dim_names):
     """Resolve the fact, validate measure (Published registry ∩ fact) and
     dimensions (must be allowed by the fact, and every one the fact marks
@@ -749,6 +783,8 @@ def _resolve_and_validate(fact_name, scenario, measure, dim_names):
             f"Fact '{fact.fact_name}' declares no Default Measure, so a read "
             f"must name one. Its measures are: {', '.join(sorted(valid_measures))}"
         )
+    if measure not in valid_measures and measure in _RENAMED_MEASURES:
+        return None, _renamed_measure_error(measure)
     if measure not in valid_measures:
         return None, (
             f"Invalid measure '{measure}' for fact '{fact.fact_name}'. "
@@ -1504,7 +1540,8 @@ def epm_value(entity, year, period, account, measure="",
         measure, measure_err = _hierarchy_measure(scenario, measure)
         if measure_err:
             frappe.throw(measure_err, frappe.ValidationError)
-        dim_err = _hierarchy_dimension_error(scenario, set(req_dims))
+        dim_err = _hierarchy_dimension_error(
+            scenario, set(req_dims), axis=info.get("dimension"))
         if dim_err:
             frappe.throw(dim_err, frappe.ValidationError)
         result = batch_query_hierarchy([{
@@ -1746,7 +1783,7 @@ def epm_batch():
                 errors_list[i] = measure_err
                 continue
             dim_err = _hierarchy_dimension_error(
-                scenario, set(dimensions), dataset_dims)
+                scenario, set(dimensions), dataset_dims, axis=info.get("dimension"))
             if dim_err:
                 errors_list[i] = dim_err
                 continue

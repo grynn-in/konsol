@@ -657,6 +657,11 @@ class _World:
         # holds them now; a rule without a basis was written before 2b-2
         self.rules = [{"step": 1, "basis": None}, {"step": 2, "basis": None}]
         self.rate_rows = []
+        # konsol#755: the Main Accounts that declare allow_ic now
+        self.ic_accounts = set()
+        # konsol#757 M3/m5: fx_method and statement_section per account, as the chart holds them now
+        self.fx_methods = {}
+        self.statement_sections = {}
         self.derived = ""
         self.derived_calls = []
         self.period_dates_calls = []
@@ -728,6 +733,12 @@ def _k8(world):
         if "`tabCost Allocation Rule`" in query:
             assert "parent = %(rule_set)s" in query
             return [_Row(r) for r in world.rules] if values["rule_set"] == "ZZ Rules" else []
+        if "`tabMain Account`" in query:
+            # konsol#755 / #757: the one chart re-read at submit, only the named accounts
+            assert "IN %(names)s" in query
+            return [_Row(name=n, allow_ic=int(n in world.ic_accounts), fx_method=world.fx_methods.get(n, ""),
+                         statement_section=world.statement_sections.get(n, "Profit and Loss"))
+                    for n in sorted(values["names"])]
         # the shared-sender read: each predicate filters only if the SQL has it
         out = []
         for r in world.other_rows:

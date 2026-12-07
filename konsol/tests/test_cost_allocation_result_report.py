@@ -683,13 +683,15 @@ def test_opens_with_a_literal_only_for_and_writes_nothing():
     assert isinstance(first, ast.Expr) and isinstance(first.value, ast.Call)
     assert ast.unparse(first.value.func) == "frappe.only_for"
     roles = ast.literal_eval(first.value.args[0])
-    assert set(roles) == ROLES | {"System Manager"}
+    # konsol#757 review m6: only_for admits exactly the JSON's roles (System Manager cannot
+    # report on Cost Allocation Run, so Frappe refused it before only_for ran)
+    assert set(roles) == ROLES
     for write in (".insert(", ".save(", ".submit(", ".cancel(", "db.set_value", "db.commit",
                   "frappe.enqueue", "delete_doc", "db.sql", "clickhouse.execute"):
         assert write not in source, write
     site = _Site()
     site.run({"run": RUN1})
-    assert site.only_for and set(site.only_for[0]) == ROLES | {"System Manager"}
+    assert site.only_for and set(site.only_for[0]) == ROLES
     assert site.writes == []
 
 
@@ -702,6 +704,7 @@ def test_report_json():
     assert r["report_type"] == "Script Report" and r["is_standard"] == "Yes"
     assert r["module"] == "EPM"
     assert r["ref_doctype"] == "Cost Allocation Run"
+    # konsol#757 review m6: the JSON grants the same roles frappe.only_for admits
     assert {x["role"] for x in r["roles"]} == ROLES
     assert r.get("add_total_row", 0) == 0   # the Total row is the report's own, per view
     assert os.path.exists(os.path.join(REPORT_DIR, "__init__.py"))

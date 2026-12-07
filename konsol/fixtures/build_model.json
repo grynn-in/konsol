@@ -145,8 +145,20 @@
  },
  {
   "doctype": "Build Model",
+  "name": "gold_cost_allocation_group_pnl",
+  "model_name": "gold_cost_allocation_group_pnl",
+  "build_domain": "allocation"
+ },
+ {
+  "doctype": "Build Model",
   "name": "gold_cost_allocation_pnl",
   "model_name": "gold_cost_allocation_pnl",
+  "build_domain": "allocation"
+ },
+ {
+  "doctype": "Build Model",
+  "name": "gold_cost_allocation_pnl_at_hierarchy_node",
+  "model_name": "gold_cost_allocation_pnl_at_hierarchy_node",
   "build_domain": "allocation"
  },
  {

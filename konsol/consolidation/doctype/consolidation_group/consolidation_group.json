@@ -68,7 +68,7 @@
    "fieldname": "goodwill_method",
    "fieldtype": "Select",
    "label": "NCI Measurement",
-   "options": "partial\nfull",
+   "options": "\npartial\nfull",
    "description": "Partial: NCI at its share of fair-value net assets. Full: NCI at fair value, goodwill includes its share. Under US GAAP set NCI Measurement to full."
   },
   {
@@ -102,7 +102,7 @@
    "fieldname": "accounting_framework",
    "fieldtype": "Select",
    "label": "Accounting Framework",
-   "options": "IFRS\nUS GAAP\nLocal",
+   "options": "\nIFRS\nUS GAAP\nLocal",
    "depends_on": "eval:doc.is_group",
    "description": "The framework the group consolidates under. It constrains the choices below (US GAAP measures NCI at fair value; IFRS does not amortise goodwill) and labels the journals. Required once the group has a Business Combination; there is no default."
   },
@@ -128,7 +128,7 @@
    "fieldname": "goodwill_treatment",
    "fieldtype": "Select",
    "label": "Goodwill Treatment",
-   "options": "Impairment only\nAmortise",
+   "options": "\nImpairment only\nAmortise",
    "depends_on": "eval:doc.is_group",
    "description": "Impairment only: goodwill stays at cost until impaired. Amortise: a monthly journal Dr Goodwill Amortisation Expense / Cr Goodwill from the acquisition period over the years below, until fully amortised or disposal."
   },
@@ -144,7 +144,7 @@
    "fieldname": "acquisition_costs_treatment",
    "fieldtype": "Select",
    "label": "Acquisition Costs Treatment",
-   "options": "Expense\nCapitalise",
+   "options": "\nExpense\nCapitalise",
    "depends_on": "eval:doc.is_group",
    "description": "Expense: a Business Combination's cost lines go Dr Acquisition Costs (P&L), outside goodwill. Capitalise: they join the consideration and so the goodwill."
   },
@@ -156,7 +156,7 @@
    "fieldname": "measurement_period",
    "fieldtype": "Select",
    "label": "Measurement Period",
-   "options": "Off\n12 months",
+   "options": "\nOff\n12 months",
    "depends_on": "eval:doc.is_group",
    "description": "12 months: a submitted Business Combination may be amended within 12 months of the acquisition date, and the journal re-posts in the acquisition period. Off: a submitted deal is final."
   },
@@ -164,7 +164,7 @@
    "fieldname": "bargain_purchase",
    "fieldtype": "Select",
    "label": "Bargain Purchase",
-   "options": "Recognise gain\nRefuse",
+   "options": "\nRecognise gain\nRefuse",
    "depends_on": "eval:doc.is_group",
    "description": "What happens when the consideration is below the group's share of the fair-value net assets. Recognise gain: Cr Bargain Purchase Gain (P&L). Refuse: the deal is refused and named."
   },

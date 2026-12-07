@@ -144,6 +144,20 @@ def _descendants(account):
                           pluck="name", order_by="lft")
 
 
+def _chart_now(accounts):
+    """{name: row} of the named Main Accounts as the chart holds them now
+    (allow_ic, fx_method, statement_section), read FOR UPDATE: a chart edit in
+    flight must not slip past the approval (konsol#755). One locked read serves
+    the intercompany rule and the translation rules (konsol#757 review M3, m5)."""
+    names = sorted({a for a in accounts if a})
+    if not names:
+        return {}
+    rows = frappe.db.sql(
+        "SELECT name, allow_ic, fx_method, statement_section FROM `tabMain Account` "
+        "WHERE name IN %(names)s ORDER BY name FOR UPDATE", {"names": names}, as_dict=True)
+    return {r["name"]: r for r in rows}
+
+
 def _first_draft_state():
     """The active workflow's first state whose doc_status is 0, or None with no
     active workflow. A site may rename the states, so the name is read, not assumed."""
@@ -652,6 +666,10 @@ class CostAllocationRun(Document):
         self._refuse_stale_statistics(_rows(weights))
         self._refuse_stale_driver_values(_rows(weights))
         self._refuse_stale_rates(_rows(weights))
+        chart = _chart_now([r.get("main_account") for r in _rows(self.get("accounts"))]
+                           + [self.get("allocation_account") or None])
+        self._refuse_intercompany_accounts(chart)
+        self._refuse_mixed_translation_methods(chart)
         # RF11: the hourly check compares staging with this count, SQL only.
         # before_submit runs before docstatus 1 is saved: not an update-after-submit.
         self.coefficient_row_count = len(self._refuse_unbuildable_coefficients(_rows(weights)))
@@ -874,6 +892,67 @@ class CostAllocationRun(Document):
             frappe.throw(
                 f"{_PREFIX}the rule set's bases or rates changed after the weights were computed: "
                 + "; ".join(stale) + ". Recompute the weights.")
+
+    def _refuse_intercompany_accounts(self, chart):
+        """konsol#755: the rule set refused an intercompany pool or allocation
+        account at its save; an account that became intercompany since (Allow
+        Intercompany ticked on the chart) is caught here, at the approval. The
+        snapshotted pool accounts (already expanded to leaves) and the
+        allocation account were re-read FOR UPDATE (``chart``, _chart_now); the
+        refusal names the run, the rule set and every account. The driver
+        accounts are not checked: an Account Set driver reads them as a
+        statistic, nothing is posted on them."""
+        rows = _rows(self.get("accounts"))
+        allocation = self.get("allocation_account") or None
+        ic = {name for name, row in chart.items() if row.get("allow_ic")}
+        if not ic:
+            return
+        pool = {}
+        for r in rows:
+            if r.get("main_account") in ic:
+                pool.setdefault(r.get("declared_account") or r["main_account"], []).append(r["main_account"])
+        errors = model.intercompany_account_errors(pool, allocation if allocation in ic else None)
+        frappe.throw(
+            f"{_PREFIX}{self.name}: rule set {self.rule_set} names an account that is now "
+            "intercompany. " + " ".join(errors) + " Change the rule set, then recompute the weights.")
+
+    def _refuse_mixed_translation_methods(self, chart):
+        """konsol#757 review M3, m5 and round 2 m-d: the rule set refused, at
+        its Active save, a Declared Allocation Account that translates at
+        another method than the Cost Pool Accounts (Main Account.fx_method,
+        blank is closing), a Balance Sheet Allocation Account and one at the
+        historical rate; an account whose Fx Method or Statement Section
+        changed since is caught here, at the approval, from the same FOR UPDATE
+        chart read (``chart``). Declared Allocation Account mode only: under
+        Sender's Own Accounts a line stays on its account."""
+        if self.get("receiver_account_mode") != model.DECLARED_ACCOUNT:
+            return
+        allocation = self.get("allocation_account") or None
+        if not allocation:
+            return
+        pool = {}
+        for r in _rows(self.get("accounts")):
+            leaf = r.get("main_account")
+            if not leaf:
+                continue
+            pool.setdefault(r.get("declared_account") or leaf, []).append(
+                (leaf, (chart.get(leaf) or {}).get("fx_method")))
+        alloc_row = chart.get(allocation) or {}
+        errors = model.translation_method_errors(pool, allocation, alloc_row.get("fx_method"))
+        bs = model.balance_sheet_allocation_account_error(allocation, alloc_row.get("statement_section"))
+        if bs:
+            errors.append(bs)
+        hist = model.historical_allocation_account_error(allocation, alloc_row.get("fx_method"))
+        if hist:
+            errors.append(hist)
+        if not errors:
+            return
+        what = {bs: "names a Balance Sheet Allocation Account",
+                hist: "names an Allocation Account at the historical rate"}.get(
+            errors[0], "moves cost between accounts that translate at different methods")
+        frappe.throw(
+            f"{_PREFIX}{self.name}: rule set {self.rule_set} {what}. " + " ".join(errors)
+            + " Change the rule set or the chart, then recompute the weights.")
 
     def _refuse_unbuildable_coefficients(self, weights):
         """Build the coefficient rows now, so an invalid run is refused at submit

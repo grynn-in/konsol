@@ -156,7 +156,8 @@ def test_last_measure_takes_the_highest_declared_period():
 
     Measured live 22 Sep 2026: K.EPM("JP_ECL", 2025, "FY", "3100",
     "ytd_net_amount") returned -9,825,228,728.88, the sum of six cumulative
-    balances, where the balance at period 12 is 449,131,396.42.
+    balances, where the balance at period 12 is 449,131,396.42. That Measure
+    is now named cumulative_balance (konsolidat#302); the old name is refused.
     """
     assert M.sql_aggregate("last", "cumulative_balance") == \
         "argMax(cumulative_balance, fiscal_period)"

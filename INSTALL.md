@@ -2,6 +2,11 @@
 
 ## Prerequisites
 - Frappe bench at `/home/pd/frappe-bench` with working frappe source
+- **Frappe v16, 16.60.0 or newer** (konsol#470). From 16.60.0 `bench migrate`
+  rebuilds the module map before syncing (frappe/frappe#44902), so a konsol
+  release that adds a module is synced on its first migrate. On an older
+  Frappe, konsol refuses the migrate and names the missing module; run
+  `bench --site <site> clear-cache` before `bench migrate`, or upgrade Frappe.
 - Redis, MariaDB/Postgres running
 
 ## Install Steps

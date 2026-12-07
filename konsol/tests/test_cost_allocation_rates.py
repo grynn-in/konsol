@@ -322,6 +322,10 @@ def _rs_module(members=("IT", "HR", "Sales", "Ops")):
     module._dimension_state = lambda dim: ("Published", 1)
     module._dimension_members = lambda dim: set(members)
     module._driver_dimensions = lambda names: {n: "dim_zz" for n in names}
+    module._intercompany_under = lambda accounts: {}   # konsol#755: no account is intercompany
+    # konsol#757 M3/m5: every account a posting account at the average rate, in the P&L
+    module._translation_facts_under = lambda accounts: {
+        a: {"leaves": [(a, "average")], "statement_section": "Profit and Loss"} for a in accounts}
     return module
 
 

@@ -356,3 +356,19 @@ def test_budget_exit_problems_accepts_an_object_with_attributes():
 
     assert len(M.budget_exit_problems(Doc())) == 1
     assert M.budget_exit_problems(object()) == []
+
+
+SIX = ("accounting_framework", "goodwill_method", "goodwill_treatment",
+       "acquisition_costs_treatment", "measurement_period", "bargain_purchase")
+
+
+def test_a_new_group_with_blank_selects_and_a_deal_gets_six_refusals():
+    blank = {field: "" for field in SIX}
+    found = M.policy_problems(blank, has_deals=True)
+    for field in SIX:
+        assert f"Consolidation Policy: {M.LABELS[field]} is required once the group has a Business Combination" in found
+    assert len([p for p in found if "is required" in p]) == 7  # six plus partial period
+
+
+def test_blank_selects_without_a_deal_are_not_refused():
+    assert M.policy_problems({field: "" for field in SIX}, has_deals=False) == []

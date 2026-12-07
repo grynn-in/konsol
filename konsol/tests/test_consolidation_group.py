@@ -44,12 +44,12 @@ NEW_COLUMNS = (
 )
 
 SELECT_OPTIONS = {
-    "accounting_framework": "IFRS\nUS GAAP\nLocal",
-    "goodwill_method": "partial\nfull",
-    "goodwill_treatment": "Impairment only\nAmortise",
-    "acquisition_costs_treatment": "Expense\nCapitalise",
-    "measurement_period": "Off\n12 months",
-    "bargain_purchase": "Recognise gain\nRefuse",
+    "accounting_framework": "\nIFRS\nUS GAAP\nLocal",
+    "goodwill_method": "\npartial\nfull",
+    "goodwill_treatment": "\nImpairment only\nAmortise",
+    "acquisition_costs_treatment": "\nExpense\nCapitalise",
+    "measurement_period": "\nOff\n12 months",
+    "bargain_purchase": "\nRecognise gain\nRefuse",
     "partial_period_treatment": "\nWhole period\nPro-rate by days\nStub trial balance",
 }
 
@@ -81,7 +81,7 @@ def test_goodwill_method_keeps_its_name_and_is_the_nci_measurement():
     f = _fields()["goodwill_method"]
     assert f["fieldtype"] == "Select"
     assert f["label"] == P.LABELS["goodwill_method"] == "NCI Measurement"
-    assert f["options"] == "partial\nfull"
+    assert f["options"] == "\npartial\nfull"
     assert "default" not in f
     # PR #202 review, finding 9: the description names the option as the
     # Select spells it, so "full" here is the value the user picks.
@@ -151,7 +151,8 @@ def test_select_options_are_exactly_the_rule_modules():
         "measurement_period": P.MEASUREMENT_PERIODS, "bargain_purchase": P.BARGAIN,
         "partial_period_treatment": P.PARTIAL_PERIOD_TREATMENTS,
     }
-    blank_first = {"partial_period_treatment"}   # declared, never defaulted (live A/B 5 Dec 2026)
+    # declared, never defaulted: a Select with no blank option saves its first value
+    blank_first = set(allowed)
     for fn, options in allowed.items():
         assert fields[fn]["options"].split("\n") == ([""] if fn in blank_first else []) + list(options), fn
 
@@ -791,3 +792,15 @@ def test_null_to_blank_on_the_first_save_after_migrate_requests_nothing():
             setattr(d, f, "")
         d._request_budget_rebuild("on_update")
     assert made == []
+
+
+def test_every_policy_select_offers_a_blank_first_option():
+    """Frappe saves a Select's first option when nothing is chosen, so a new
+    group was saved IFRS / partial / Impairment only / Expense / Off /
+    Recognise gain and the required-with-a-deal check never fired."""
+    fields = _fields()
+    for fn in ("accounting_framework", "goodwill_method", "goodwill_treatment",
+               "acquisition_costs_treatment", "measurement_period", "bargain_purchase",
+               "partial_period_treatment"):
+        assert fields[fn]["options"].startswith("\n"), fn
+        assert "default" not in fields[fn], fn

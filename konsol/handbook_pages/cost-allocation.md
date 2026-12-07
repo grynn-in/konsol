@@ -31,6 +31,16 @@ Switching a driver's Source asks before it removes the rows entered for the old 
 
 In the worked example below, Headcount could be a Fixed Weights driver: HR 2, Sales 5, Ops 3, each Effective From the first day of the fiscal year. Compute gives the same shares in every period and scenario until you add a new window. If IT's cost should instead follow each division's revenue, make a driver with Source Account Set, the revenue accounts, and Value Sign Reversed: a department that booked 500 of revenue counts 500, not −500.
 
+## Intercompany accounts
+
+An allocation may not move cost on an intercompany account: one with **Allow Intercompany** ticked in the group chart (Main Account). Consolidation eliminates intercompany balances, so allocated cost on such an account would be counted twice at group level, or show a cost the group does not have.
+
+- A rule set refuses to save a **Cost Pool Account** that is intercompany, or a heading with an intercompany account under it (a group includes its descendants), and an intercompany **Allocation Account**. The message names the account and what to change.
+- The check runs when the rule set is Active. A Draft or Inactive rule set from before this rule can still be edited and retired; making it Active is refused until the account is changed.
+- If an account becomes intercompany after the rule set was saved, approving a run refuses and names the run, the rule set and the account. Change the rule set, then compute the weights again.
+- A run that is already approved is not re-checked: the next migrate reports every approved run and rule set on an intercompany account. Cancel and re-approve such a run after changing the rule set.
+- An **Account Set** driver may read intercompany accounts. Its accounts are a statistic the pool is split by: nothing is posted on them. A Declared Rate charge is rate × driver units, but it is booked on the Allocation Account, which is checked. Whether intercompany revenue should drive a split is your policy.
+
 ## Methods
 
 - **Direct**: each sender gives its cost straight to the departments it serves. A sender may not receive, so service departments are never charged for each other.
@@ -150,7 +160,32 @@ The same numbers reach a workbook through the Excel add-in's `=K.EPM` with the s
 =K.EPM("E1", 2026, 3, "6000", "", "allocated_pnl", "department=Sales")
 ```
 
-For the worked example that cell reads 875: Sales' share of IT and HR. A formula that leaves the required dimension out is refused, with a message naming the Dataset and the dimension; it is never the departments added together. The Excel add-in page has the details.
+For the worked example that cell reads 875: Sales' share of IT and HR. A formula that leaves the required dimension out is refused, with a message naming the Dataset and the dimension; it is never the departments added together.
+
+A group of departments is read through a Reporting Hierarchy built on the allocation dimension: name the hierarchy and the node instead of `department=...`, and the cell reads the node's departments added together, as the tree stood at the period's end date. At a leaf the number is the flat formula's; at a group it is the sum of its leaves. The hierarchy must be built on an in_budget dimension, and `scenarioId` must be given. The Excel add-in page has the details.
+
+```
+=K.EPM("E1", 2026, 3, "6000", "", "allocated_pnl", "", "ACT", "DEPT_TREE", "Commercial")
+```
+
+## The group view
+
+The **Group Allocated Profit and Loss** report (under **Planning → Allocation**) shows each department's profit and loss after allocation across a consolidation group, in the group's currency. Choose the Consolidation Group, the actual scenario, the year and the period. The tree is the same as the entity report's: a department row with its sums, one row per account with Booked, Allocated and After, a **Profit after allocation** row per department, and a Total.
+
+Each entity's allocated P&L is translated at the rate, and carried at the share, that the consolidated trial balance already applies to that entity and period. Nothing is recomputed: the rate is the one the consolidated trial balance used for the account (the chart's declared method decides it: Average for a P&L account, Closing for one declared at closing), the share is 100% for a subsidiary consolidated in full and the operator's share for a joint operation (proportional). An entity held at equity, one with method none, a period outside the ownership window and an entity in no group are excluded, as they are from the consolidated trial balance: the message names each of them with the reason, under **Not in this view**, so the figure is never read as the whole group when it is not. The entities the figure holds are listed too, each with its method, share and rate. The statutory consolidation is untouched; this is a management view beside it.
+
+An example in a group that presents in USD. Entity E1 books in EUR and is consolidated in full; the consolidated trial balance translates its P&L at an Average rate of 1.1. Entity E2 books in USD and is a joint operation at 50%. In E1, IT's 1,000 of cost goes to Sales; in E2, IT's 400 goes to Ops.
+
+| department | E1 (EUR, full, at 1.1) | E2 (USD, 50%) | group (USD) |
+|---|---|---|---|
+| IT, before | 1,000 → 1,100 | 400 → 200 | 1,300 |
+| IT, after | 0 | 0 | 0 |
+| Sales, received | 600 → 660 | — | 660 |
+| Ops, received | — | 400 → 200 | 200 |
+
+The group total is unchanged by the allocation: the translated lines of each entity still net to zero, because every account of a run translates at one rate. An allocation reclassifies amounts the consolidation has already translated, so it must create no exchange difference (IAS 21, the rule the year-end close follows): a rule set whose Cost Pool Accounts and Declared Allocation Account carry different Fx Methods on the chart (a blank Fx Method counts as closing) is refused when it is activated, and its run is refused at approval, with every account and its method named. A Balance Sheet account is refused as the Allocation Account for the same reason: the consolidation retranslates it at each closing rate, so the group view could never tie it out. An Allocation Account declared at the historical rate is refused too, even when the pool's accounts are historical as well: a historical rate is the one the equity movement that posted the balance carried, read back from the consolidated trial balance, and an Allocation Account no trial balance row ever touched has no such row, so the group view would have no rate for it and would have to leave its lines out. The warehouse's conserved check stays as the backstop and names the slice and both rates. An entity bought or sold mid-period under Pro-rate by days is carried at the fraction of the period the group held it, the same fraction the consolidation's deal journals remove. In the Closing period the year-end close is applied to the rows the consolidation itself closes (a Closing period the entity uploaded itself is activity, in the consolidated trial balance and here alike), so a department's booked P&L nets to zero through the close in group currency, except in a year with a pro-rated deal period or a proportional share change, as in the core. Where the view's booked amount disagrees with the consolidated trial balance, the report says so rather than showing the figure as the group's.
+
+The same numbers reach Excel through `=K.EPM` with the scenario word `allocated_group_pnl`: the entity argument is the Consolidation Group code, and the dimension is declared on the `allocated_group_pnl` Dataset and marked Required, as for `allocated_pnl`. Budget and forecast allocations are not in the group view yet; the warehouse lists them by name as not translated.
 
 ## A reciprocal example
 
