@@ -227,13 +227,14 @@ def test_a_null_amount_raises_naming_the_row():
         _fp(rate_sheets=[_sheet(rows=rows)])
 
 
-def test_no_inputs_is_still_a_fingerprint_and_the_recipe_is_v4():
+def test_no_inputs_is_still_a_fingerprint_and_the_recipe_is_v5():
     empty = M.input_fingerprint([], [], [], [], [], [])
     assert empty.startswith(M.VERSION + ":")
     assert empty != M.input_fingerprint([_sheet(rows=[])], [], [], [], [], [])
     assert empty != _fp()
     # v3: the Constant sheet replaced the Rate Set (konsol#592); every v2 stamp reads stale
-    assert M.VERSION == "v4"
+    # v4: the group root's budget policy (konsol#552 K6); v5: retained-interest inputs (konsol#660 T8)
+    assert M.VERSION == "v5"
 
 
 def test_the_model_is_pure_and_sums_not_xors():
@@ -291,14 +292,16 @@ def test_a_link_whose_owner_is_a_cycle_entity_counts():
 def _root(**over):
     return {"consolidation_group": "ZZGRP", "budget_exit_treatment": "Follow ownership",
             "partial_period_treatment": "Pro-rate by days", "exit_gain_loss_account": "8100",
-            "disposal_gain_loss_account": "8300", "nci_account": "3500", **over}
+            "disposal_gain_loss_account": "8300", "nci_account": "3500",
+            "retained_interest_account": "3600", **over}
 
 
 @pytest.mark.parametrize("field,new", [("budget_exit_treatment", "As approved"),
                                        ("partial_period_treatment", "Whole period"),
                                        ("exit_gain_loss_account", "8200"),
                                        ("disposal_gain_loss_account", "8400"),
-                                       ("nci_account", "3600")])
+                                       ("nci_account", "3600"),
+                                       ("retained_interest_account", "3700")])
 def test_each_policy_field_of_the_group_root_changes_it(field, new):
     base = _fp(group_policy=[_root()])
     assert base != _fp(group_policy=[_root(**{field: new})])
@@ -345,3 +348,45 @@ def test_the_policy_field_labels_are_listed_from_the_fields():
     assert set(M.POLICY_LABELS) == set(M.POLICY_FIELDS)
     text = M.policy_field_list()
     assert all(M.POLICY_LABELS[f].lower() in text.lower() for f in M.POLICY_FIELDS)
+
+
+# ---- konsol#660 T8, recipe v5: retained-interest inputs ------------------------------
+# Q4 (a) of the HMD on konsol#660, built under the standing rule, not chosen by
+# the product owner.
+
+def _disposal(**over):
+    return {"name": "BD-0001", "consolidation_group": "ZZGRP", "disposed_entity": "ZZNL",
+            "disposal_date": "2027-03-31", "retained_interest_pct": 30,
+            "retained_interest_fair_value": 360, "retained_interest_currency": "USD",
+            "retained_interest_method": "equity", **over}
+
+
+@pytest.mark.parametrize("field,new", [("retained_interest_pct", 25),
+                                       ("retained_interest_fair_value", 361),
+                                       ("retained_interest_currency", "EUR"),
+                                       ("retained_interest_method", "none")])
+def test_each_retained_interest_field_of_a_business_disposal_changes_it(field, new):
+    base = _fp(business_disposals=[_disposal()])
+    assert base != _fp(business_disposals=[_disposal(**{field: new})])
+    assert base != _fp(business_disposals=[])
+
+
+def test_only_the_retained_fair_value_changing_changes_it():
+    assert _fp(business_disposals=[_disposal(retained_interest_fair_value="360.00")]) == \
+        _fp(business_disposals=[_disposal(retained_interest_fair_value=360)])
+    assert _fp(business_disposals=[_disposal(retained_interest_fair_value=360.01)]) != \
+        _fp(business_disposals=[_disposal()])
+
+
+def test_only_the_retained_interest_account_changing_changes_it():
+    assert _fp(group_policy=[_root(retained_interest_account="3700")]) != _fp(group_policy=[_root()])
+
+
+def test_retained_interest_account_is_a_policy_field():
+    assert "retained_interest_account" in M.POLICY_FIELDS
+    assert "retained_interest_account" in M.POLICY_LABELS
+
+
+def test_business_disposal_order_does_not_change_it():
+    a, b = _disposal(), _disposal(name="BD-0002", disposed_entity="ZZUS")
+    assert _fp(business_disposals=[a, b]) == _fp(business_disposals=[b, a])

@@ -500,7 +500,7 @@ def test_an_unrelated_group_field_after_approve_is_still_a_match(env):
     assert env.reader.check_input_fingerprint(CYCLE)["matches"] is True
 
 
-@pytest.mark.parametrize("old", ["v2", "v3"])
+@pytest.mark.parametrize("old", ["v2", "v3", "v4"])
 def test_an_older_recipe_stamp_reads_stale_with_the_recipe_as_the_reason(env, old):
     doc = env.cycle()
     doc.before_submit()

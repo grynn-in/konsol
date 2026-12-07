@@ -640,7 +640,7 @@ def test_budget_exit_treatment_is_the_last_warehouse_column():
 # --- konsol#552 K7: a root's budget policy also requests the scenarios build --
 
 BUDGET_POLICY_FIELDS = ("budget_exit_treatment", "partial_period_treatment", "exit_gain_loss_account",
-                        "disposal_gain_loss_account", "nci_account")
+                        "disposal_gain_loss_account", "nci_account", "retained_interest_account")
 
 
 @contextlib.contextmanager
