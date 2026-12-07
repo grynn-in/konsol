@@ -161,6 +161,9 @@ def _load(flags, next_start=None, first_period_affected=None, gate=None):
         raise _Refused(msg)
 
     frappe.throw = throw
+    frappe.PermissionError = type("PermissionError", (Exception,), {})
+    frappe.whitelist = lambda *a, **k: (lambda fn: fn)
+    frappe.session = types.SimpleNamespace(user="ZZ-user@example.com")
     utils = types.ModuleType("frappe.utils")
     utils.getdate = _getdate
     frappe.utils = utils

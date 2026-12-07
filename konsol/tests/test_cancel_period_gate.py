@@ -142,6 +142,7 @@ def _period_status(db):
     time); sys.modules is restored afterwards. A load error is an
     AssertionError, never a "needs frappe" skip."""
     frappe = types.ModuleType("frappe")
+    frappe.whitelist = lambda *a, **k: (lambda fn: fn)
     frappe.db = db
     frappe.ValidationError = _ValidationError
     frappe._ = lambda s: s
@@ -270,6 +271,7 @@ def _ownership_period_module(period_status, next_start=None):
     ``next_start`` and ``first_period_affected`` runs against real declared
     rows, not a mock of period_status."""
     frappe = types.ModuleType("frappe")
+    frappe.whitelist = lambda *a, **k: (lambda fn: fn)
     frappe.db = types.SimpleNamespace(get_value=lambda *a, **k: next_start)
     document_mod = types.ModuleType("frappe.model.document")
 

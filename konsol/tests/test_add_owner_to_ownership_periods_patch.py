@@ -51,6 +51,7 @@ def _controller():
     so the patch derives the owner columns with the controller's own
     function rather than a copy of it."""
     frappe = types.ModuleType("frappe")
+    frappe.whitelist = lambda *a, **k: (lambda fn: fn)
     frappe.flags = types.SimpleNamespace()
     frappe.db = types.SimpleNamespace()
     utils = types.ModuleType("frappe.utils")
@@ -93,6 +94,7 @@ class _Site:
     def module(self):
         site = self
         frappe = types.ModuleType("frappe")
+        frappe.whitelist = lambda *a, **k: (lambda fn: fn)
 
         def table_exists(doctype):
             site.calls.append(("table_exists", doctype))

@@ -119,6 +119,7 @@ class _Logger:
 
 def _load():
     frappe = types.ModuleType("frappe")
+    frappe.whitelist = lambda *a, **k: (lambda fn: fn)
     cache = MemoryCache()  # the sync-failure record (konsol#177)
     frappe.cache = lambda: cache
     frappe.flags = types.SimpleNamespace(

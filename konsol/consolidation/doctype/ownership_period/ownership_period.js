@@ -6,6 +6,9 @@
 // Link blank on the form never reaches the server, so the form fills it where
 // the user can see and change it.
 frappe.ui.form.on("Ownership Period", {
+	refresh(frm) {
+		add_end_holding(frm);
+	},
 	consolidation_group: prefill_owner,
 	data_area_id: prefill_owner,
 });
@@ -24,5 +27,37 @@ function prefill_owner(frm) {
 		if (parent && !frm.doc.owner_node) {
 			frm.set_value("owner_node", parent);
 		}
+	});
+}
+
+// End holding (konsol#762, option A, chosen under the standing rule, not by the
+// product owner): a submitted, open-ended period is end-dated from here. The server refuses a closed
+// period, a gap and a missing reason, and records the action as a Comment.
+function add_end_holding(frm) {
+	if (frm.doc.docstatus !== 1 || frm.is_new() || frm.doc.end_date) {
+		return;
+	}
+	frm.add_custom_button(__("End holding"), () => {
+		const dialog = new frappe.ui.Dialog({
+			title: __("End holding"),
+			fields: [
+				{ fieldname: "end_date", fieldtype: "Date", label: __("End Date"), reqd: 1, default: frappe.datetime.get_today(), description: __("The last day of the holding.") },
+				{ fieldname: "reason", fieldtype: "Small Text", label: __("Reason"), reqd: 1 },
+			],
+			primary_action_label: __("End holding"),
+			primary_action(values) {
+				frappe.call({
+					method: "konsol.consolidation.doctype.ownership_period.ownership_period.end_holding",
+					type: "POST",
+					args: { name: frm.doc.name, end_date: values.end_date, reason: values.reason },
+					freeze: true,
+					callback() {
+						dialog.hide();
+						frm.reload_doc();
+					},
+				});
+			},
+		});
+		dialog.show();
 	});
 }
