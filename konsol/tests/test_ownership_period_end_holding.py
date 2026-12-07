@@ -152,7 +152,7 @@ def test_no_commit_and_no_save_in_the_method():
     assert "not by the product owner" in src, "the decision's provenance is cited in the code"
 
 
-def test_the_button_is_on_submitted_open_or_later_ending_periods_and_posts():
+def test_the_button_is_on_submitted_open_ended_periods_and_posts():
     js = open(JS).read()
-    for part in ("End holding", "docstatus !== 1", "end_holding", "Reason", "End Date", "frappe.call", "POST", "reload_doc"):
+    for part in ("End holding", "docstatus !== 1", "frm.doc.end_date", "end_holding", "Reason", "End Date", "frappe.call", "POST", "reload_doc"):
         assert part in js, part

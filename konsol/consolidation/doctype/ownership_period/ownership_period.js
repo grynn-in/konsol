@@ -31,11 +31,10 @@ function prefill_owner(frm) {
 }
 
 // End holding (konsol#762, option A, chosen under the standing rule, not by the
-// product owner): a submitted period that is open-ended, or ends later than the
-// date the user picks, is end-dated from here. The server refuses a closed
+// product owner): a submitted, open-ended period is end-dated from here. The server refuses a closed
 // period, a gap and a missing reason, and records the action as a Comment.
 function add_end_holding(frm) {
-	if (frm.doc.docstatus !== 1 || frm.is_new()) {
+	if (frm.doc.docstatus !== 1 || frm.is_new() || frm.doc.end_date) {
 		return;
 	}
 	frm.add_custom_button(__("End holding"), () => {

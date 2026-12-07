@@ -536,17 +536,19 @@ class OwnershipPeriod(Document):
         if int(self.get("docstatus") or 0) != 1:
             frappe.throw(f"Only a submitted Ownership Period can be ended; {self.name} is not submitted.")
         old_end = _date_or_none(self.get("end_date"))
-        if old_end is not None and old_end <= new_end:
+        if old_end is not None:
+            # only an open-ended period: shortening a dated one could open a gap before a successor
+            # that starts the day after its old end, or move the exit of the deal or change that ended it
             frappe.throw(
-                f"{self.name} already ends on {old_end.isoformat()}, on or before {new_end.isoformat()}. "
-                f"End holding only shortens a period.")
+                f"{self.name} already ends on {old_end.isoformat()}. End holding ends an open-ended "
+                f"period only; to change a dated end, cancel and amend what set it.")
         if new_end < getdate(self.effective_date):
             frappe.throw(
                 f"End Date {new_end.isoformat()} is before the period's Effective Date "
                 f"{getdate(self.effective_date).isoformat()}.")
         # the span the shortening changes: from the period holding the new end
         # (the exit lands there) to the old end, or every later period
-        assert_open_between(_period_start_containing(new_end) or new_end, old_end, action="end a holding")
+        assert_open_between(_period_start_containing(new_end) or new_end, None, action="end a holding")
         # a locking read of the node's other submitted periods: REPEATABLE READ
         # would miss one committed since this transaction's first read
         later = frappe.db.sql(
@@ -555,7 +557,7 @@ class OwnershipPeriod(Document):
             "AND `docstatus` = 1 AND `name` != %s AND `effective_date` > %s AND `effective_date` <= %s "
             "ORDER BY `effective_date` FOR UPDATE",
             (self.consolidation_group, self.data_area_id or "", self.owner_node, self.name,
-             new_end, old_end or getdate(_OPEN_ENDED)))
+             new_end, getdate(_OPEN_ENDED)), as_dict=True)
         if later:
             frappe.throw(
                 f"{', '.join(op.name for op in later)} starts after {new_end.isoformat()} on the same node. "
