@@ -110,6 +110,17 @@ def _regular_period_of(date):
     return f"FY{rows[0][0]} P{rows[0][1]}" if rows else None
 
 
+def _period_start_containing(date):
+    """The first day of the declared Regular period holding ``date``, or None."""
+    rows = frappe.db.sql(
+        "SELECT p.start_date FROM `tabEPM Fiscal Year Period` p "
+        "JOIN `tabEPM Fiscal Year` y ON y.name = p.parent "
+        "WHERE p.parentfield = 'periods' AND p.period_type = 'Regular' "
+        "AND p.start_date <= %s AND p.end_date >= %s ORDER BY p.start_date LIMIT 1",
+        (date, date))
+    return getdate(rows[0][0]) if rows else None
+
+
 def _date_or_none(value):
     """A blank end date is "open-ended", never today (``getdate(None)`` is today)."""
     return getdate(value) if value not in (None, "") else None
@@ -502,6 +513,68 @@ class OwnershipPeriod(Document):
         predecessor.db_set("end_date", end_date)
         sync_doctype_after_commit(self.doctype, self.CH_TABLE, self.CH_FIELD_MAP)
 
+    # -- End holding (konsol#762, option A) -------------------------------------
+    #
+    # Chosen under the standing rule, NOT by the product owner: an "End holding"
+    # action that end-dates a submitted period (the later exit of a retained
+    # associate, a bare subsidiary link). Rejected on the issue: B (Business
+    # Disposal of an associate, comes with konsolidat#436), C (a 0% successor
+    # means "held no more"), D (message only). The proceeds of a sale are not
+    # recorded here: the exit derecognises the carrying amount with no proceeds.
+
+    def end_holding(self, end_date, reason):
+        """End this submitted period on ``end_date`` (``db_set``, never a save
+        of a submitted document), sync the warehouse and request the build
+        after the commit, and record who/when/old end/new end/why as a Comment.
+        No commit here: the request commits."""
+        reason = (reason or "").strip()
+        new_end = _date_or_none(end_date)
+        if new_end is None:
+            frappe.throw("End Date is required.")
+        if not reason:
+            frappe.throw("A reason is required: say why this holding ends.")
+        if int(self.get("docstatus") or 0) != 1:
+            frappe.throw(f"Only a submitted Ownership Period can be ended; {self.name} is not submitted.")
+        old_end = _date_or_none(self.get("end_date"))
+        if old_end is not None:
+            # only an open-ended period: shortening a dated one could open a gap before a successor
+            # that starts the day after its old end, or move the exit of the deal or change that ended it
+            frappe.throw(
+                f"{self.name} already ends on {old_end.isoformat()}. End holding ends an open-ended "
+                f"period only; to change a dated end, cancel and amend what set it.")
+        if new_end < getdate(self.effective_date):
+            frappe.throw(
+                f"End Date {new_end.isoformat()} is before the period's Effective Date "
+                f"{getdate(self.effective_date).isoformat()}.")
+        # the span the shortening changes: from the period holding the new end
+        # (the exit lands there) to the old end, or every later period
+        assert_open_between(_period_start_containing(new_end) or new_end, None, action="end a holding")
+        # a locking read of the node's other submitted periods: REPEATABLE READ
+        # would miss one committed since this transaction's first read
+        later = frappe.db.sql(
+            "SELECT `name`, `effective_date` FROM `tabOwnership Period` "
+            "WHERE `consolidation_group` = %s AND IFNULL(`data_area_id`, '') = %s AND `owner_node` = %s "
+            "AND `docstatus` = 1 AND `name` != %s AND `effective_date` > %s AND `effective_date` <= %s "
+            "ORDER BY `effective_date` FOR UPDATE",
+            (self.consolidation_group, self.data_area_id or "", self.owner_node, self.name,
+             new_end, getdate(_OPEN_ENDED)), as_dict=True)
+        if later:
+            frappe.throw(
+                f"{', '.join(op.name for op in later)} starts after {new_end.isoformat()} on the same node. "
+                f"Ending {self.name} on {new_end.isoformat()} would leave a gap before it. "
+                f"Cancel or end the later period(s) first.")
+        self.db_set("end_date", new_end)
+        sync_doctype_after_commit(self.doctype, self.CH_TABLE, self.CH_FIELD_MAP)
+        after_commit_once(("consolidation_hierarchy",), _resync_closure)
+        # db_set fires no doc_events hook, so the consolidation build that the hooks.py trigger
+        # gives a submit (the exit journal) is requested here, with the scenarios one on_submit asks for
+        queue_build_request(self, "end_holding", scope="consolidation")
+        queue_build_request(self, "end_holding", scope="scenarios")
+        self.add_comment(
+            "Info",
+            f"Holding ended by {frappe.session.user} at {frappe.utils.now()}: end date "
+            f"{old_end.isoformat() if old_end else 'open'} to {new_end.isoformat()}. Reason: {reason}")
+
     def after_delete(self):
         """after_delete, not on_trash: on_trash runs before the row is gone, so
         the full-table re-send put it straight back (#120)."""
@@ -886,3 +959,17 @@ class OwnershipPeriod(Document):
             f"`{self._owned_label()}` is already {_pct(total)}% owned in {point.isoformat()}..{until} "
             f"({listed}); this {_pct(self.ownership_pct)}% would exceed 100%."
         )
+
+
+@frappe.whitelist(methods=["POST"])
+def end_holding(name, end_date, reason):
+    """End a submitted Ownership Period on ``end_date`` (konsol#762, option A,
+    chosen under the standing rule, not by the product owner). Needs the right
+    to submit an Ownership Period: the approver ends a holding, as the approver
+    starts one."""
+    doc = frappe.get_doc("Ownership Period", name, for_update=True)
+    if not doc.has_permission("submit"):
+        frappe.throw("Not permitted: ending a holding needs the right to submit an Ownership Period.",
+                     frappe.PermissionError)
+    doc.end_holding(end_date, reason)
+    return {"name": doc.name, "end_date": str(doc.end_date)}

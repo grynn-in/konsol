@@ -508,6 +508,7 @@ def _reject_reason_stub():
 
 def _load():
     frappe = types.ModuleType("frappe")
+    frappe.whitelist = lambda *a, **k: (lambda fn: fn)
 
     def throw(msg, *a, **k):
         raise Refused(msg)
