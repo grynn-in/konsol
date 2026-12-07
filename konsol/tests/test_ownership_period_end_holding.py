@@ -48,7 +48,10 @@ def _holding(over=None, later=(), allowed=True, gate=None, period_start=_D(2025,
     def sql(query, values=(), **k):
         log.sql.append((query, tuple(values) if not isinstance(values, dict) else values))
         assert "FOR UPDATE" in query, "the node's periods are read with a locking read"
-        return [types.SimpleNamespace(name=n, effective_date=d) for n, d in later]
+        # like frappe.db.sql: tuples unless as_dict=True (an attribute read on a tuple raises)
+        if k.get("as_dict"):
+            return [types.SimpleNamespace(name=n, effective_date=d) for n, d in later]
+        return [(n, d) for n, d in later]
 
     module.frappe.db.sql = sql
     module.frappe.get_doc = lambda doctype, name, *a, **k: doc
@@ -78,11 +81,13 @@ def test_ends_an_open_ended_period_writes_syncs_builds_and_records_the_comment()
     assert args[0] == _D(2025, 12, 1) and args[1] is None, args
 
 
-def test_a_period_ending_later_is_shortened():
-    module, doc, log = _holding({"end_date": _D(2027, 12, 31)})
-    module.end_holding(NAME, "2026-06-30", "Exit")
-    assert log.set == [("end_date", _D(2026, 6, 30))]
-    assert "2027-12-31" in log.comments[0][1]
+def test_refuses_a_period_that_already_has_an_end_date():
+    # Only an open-ended period is ended here. Shortening a dated one could open a gap before a
+    # successor that starts the day after its old end (a window of (new end, old end] misses it), or
+    # move the exit of a deal that ended it (a Business Disposal, a superseding change).
+    _refused({"end_date": _D(2027, 12, 31)}, end="2026-06-30", fragment="open-ended")
+    _refused({"end_date": _D(2026, 3, 31)}, end="2026-03-15",
+             later=[("OP-ZZG-ZZ01-2026-04-01", _D(2026, 4, 1))], fragment="open-ended")
 
 
 def _refused(over=None, end="2026-03-31", reason="Exit", fragment="", **kw):
@@ -100,8 +105,8 @@ def test_refuses_a_draft_or_cancelled_period():
 
 
 def test_refuses_a_period_that_already_ends_on_or_before_the_date():
-    _refused({"end_date": _D(2026, 3, 31)}, fragment="already ends")
-    _refused({"end_date": _D(2026, 1, 31)}, fragment="already ends")
+    _refused({"end_date": _D(2026, 3, 31)}, fragment="open-ended")
+    _refused({"end_date": _D(2026, 1, 31)}, fragment="open-ended")
 
 
 def test_refuses_a_date_before_the_period_started():
