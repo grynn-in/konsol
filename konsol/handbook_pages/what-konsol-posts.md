@@ -28,7 +28,9 @@ An approved Consolidation Journal that names a reversal period gets one `auto_re
 
 Goodwill amortisation posts nothing when the policy is Impairment only.
 
-The budget has the same layer. When the root's Budget Exit Treatment is Follow ownership, the consolidated budget gets an **Ownership exit** layer. An entity that leaves the group inside a budget year is derecognised in its exit period. The layer reverses the entity's budgeted balance-sheet balances, its unbalanced plug, its CTA and its NCI. The offset goes to the Exit Gain/Loss Account, or to the Disposal Gain/Loss Account when a full Business Disposal ended the link. See Budget vs actual.
+The budget has the same layer. When the root's Budget Exit Treatment is Follow ownership, the consolidated budget gets an **Ownership exit** layer. An entity that leaves the group inside a budget year is derecognised in its exit period. The layer reverses the entity's budgeted balance-sheet balances, its unbalanced plug, its CTA and its NCI. The offset goes to the Exit Gain/Loss Account, or to the Disposal Gain/Loss Account when a Business Disposal ended the link. See Budget vs actual.
+
+A Business Disposal that keeps a stake also exits the entity from the budget, at book value with no proceeds. The stake kept is posted on the root's Retained Interest Account, at its fair value converted at the Closing rate of the Cycle's Rate Set. The Disposal Gain/Loss Account takes the rest. If the root has no Retained Interest Account, or the Rate Set has no Closing rate for the stake's currency, the exit posts nothing in that Cycle and a check names it. When an equity-method stake is later ended inside the same Cycle, the budget reverses the stake to the Exit Gain/Loss Account. The budget does not pick up an associate's share of profit (konsol#660 B2). Rows budgeted after the exit for an entity held at equity are named by a warning.
 
 ## A sale that keeps a stake
 
