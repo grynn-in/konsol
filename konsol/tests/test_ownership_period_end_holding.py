@@ -149,5 +149,5 @@ def test_no_commit_and_no_save_in_the_method():
 
 def test_the_button_is_on_submitted_open_or_later_ending_periods_and_posts():
     js = open(JS).read()
-    for part in ("End holding", "docstatus === 1", "end_holding", "Reason", "End Date", "frappe.call", "POST", "reload_doc"):
+    for part in ("End holding", "docstatus !== 1", "end_holding", "Reason", "End Date", "frappe.call", "POST", "reload_doc"):
         assert part in js, part
