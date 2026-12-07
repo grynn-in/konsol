@@ -285,6 +285,24 @@ def test_totals_refuses_a_currency_with_no_rate_by_name():
         raise AssertionError("expected ValueError")
 
 
+EQUITY_REFUSAL = ("ZZE is held at the equity method in ZZG on 2025-12-31; disposing of an associate is not "
+                  "supported yet (konsolidat#310 K2.4).")
+
+
+def test_a_disposal_of_an_entity_held_at_the_equity_method_is_refused_by_name():
+    # Standing rule (refuse/report principle), NOT Deepak Pai's pick: konsolidat#310 K2.4c-S. The disposal
+    # journal derecognises neither the equity-method investment nor a kept stake, so the proceeds would
+    # book as pure gain. Refused like a joint operation until an associate disposal is built.
+    m = _model()
+    found = m.problems(HEADER, CASH_9000, ROOT_IFRS, _facts(holding_method="equity"))
+    assert any(EQUITY_REFUSAL in sentence for sentence in found), found
+    for method in ("full", "proportional", "", None):
+        assert not any("equity method" in sentence
+                       for sentence in m.problems(HEADER, CASH_9000, ROOT_IFRS, _facts(holding_method=method)))
+    # a fact the controller did not give is no refusal (the other tests build facts without it)
+    assert not any("equity method" in s for s in m.problems(HEADER, CASH_9000, ROOT_IFRS, _facts()))
+
+
 def test_a_full_disposal_at_the_current_holding_has_no_problems():
     m = _model()
     assert m.problems(HEADER, CASH_9000, ROOT_IFRS, _facts()) == []
@@ -808,6 +826,16 @@ def test_a_disposal_of_a_fully_held_entity_is_not_refused_as_a_joint_operation()
     _deal().validate()
 
 
+EQUITY_HOLDING = dict(HOLDING_80, name="OP-ZZG-ZZE-2020-01-01", consolidation_method="equity", ownership_pct=30)
+
+
+def test_validate_refuses_a_disposal_of_an_associate_held_at_the_equity_method():
+    # Standing rule, NOT Deepak Pai's pick (konsolidat#310 K2.4c-S): the controller passes the holding's method.
+    _Site(ownership=[EQUITY_HOLDING])
+    message = _refused(_deal(share_disposed_pct=30).validate)
+    assert EQUITY_REFUSAL in message
+
+
 DECLARATION = {"parent": "ZZG", "parenttype": "Consolidation Group", "data_area_id": "ZZE",
                "consolidation_method": "proportional", "effective_date": "2020-01-01", "end_date": None}
 REFUSE_TAIL = "is not implemented (IFRS 11.21A). Record the change as an Ownership Period."
@@ -1268,10 +1296,11 @@ def _cg(name, group, entity, parent):
 
 TREE_117 = [_cg("CG-ZZG-", "ZZG", None, None), _cg("CG-ZZG-ZZE", "ZZG", "ZZE", "CG-ZZG-"),
             _cg("CG-ZZG-ZZB", "ZZG", "ZZB", "CG-ZZG-"), _cg("CG-ZZOTHER-", "ZZOTHER", None, None)]
+# ZZB's 20% link is "full" here: the test is about which link is measured; an "equity" holding is refused (K2.4c-S).
 ROOT_HOLDS_80 = dict(HOLDING_80, owner_node="CG-ZZG-", owner_label="ZZG")
 ZZB_HOLDS_20 = {"name": "OP-ZZB-ZZE-2020-01-01", "consolidation_group": "ZZG", "data_area_id": "ZZE",
                 "owner_node": "CG-ZZG-ZZB", "owner_label": "ZZB", "effective_date": "2020-01-01",
-                "end_date": None, "ownership_pct": 20, "consolidation_method": "equity", "docstatus": 1}
+                "end_date": None, "ownership_pct": 20, "consolidation_method": "full", "docstatus": 1}
 
 
 def test_117f_disposer_node_is_a_required_visible_link_beside_the_disposed_entity():
