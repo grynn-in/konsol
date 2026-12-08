@@ -4,6 +4,43 @@ _Written 12 September 2026, refreshed that night, on 13 September, again for the
 
 ## Pick up here
 
+**Update (8 Dec 2026): K2.4, End holding, K2.8 and konsol#660 B1 are MERGED. None is deployed remotely.** Main CI is green in both repos after each merge. The choices marked "standing rule" below were made under the standing rule; they are NOT Deepak Pai's own picks.
+
+- **K2.4: the equity method after a disposal** (konsolidat#437 494b9170 and konsol#761 49fff79c).
+  - A stake kept at `equity` is consolidated by the equity method from the next period.
+  - Its later exit reverses EQ_INVEST and line 106.
+  - Entities below it step to equity as exits.
+  - Refused:
+    - a disposal of an equity holding;
+    - a retained stake whose descendants are already held at equity;
+    - a second path to the same entity;
+    - an `equity` successor that moves to `none`.
+  - Filed: konsolidat#435 (IC and dividends between an associate and its descendant) and konsolidat#436 (the `equity` → `none` remeasurement).
+- **End holding** (konsol#762 option A, standing rule; konsol#763 58236b1b).
+  - A Desk action ends a submitted, open-ended Ownership Period. It needs a date, a reason and the submit right.
+  - Refused: the date falls in a closed period; a later period on the node would leave a gap; the period already has an end date.
+  - It records a Comment and requests the consolidation and scenarios builds.
+  - Option B (an associate disposal document) waits with konsolidat#436.
+- **K2.8** (standing rule; konsolidat#438 822364c3). A WARN, `assert_retained_none_held`, names each stake kept at `none` (IFRS 9) while it is held. It is carried at the disposal-date fair value, and no remeasurement is posted.
+- **konsol#660 B1** (B1 → B2 decided by Deepak Pai on 5 Dec 2026; choices inside B1 by standing rule; konsolidat#439 d93f4965 and konsol#764 6ddc8b16).
+  - A disposal that keeps a stake now exits the entity from the consolidated budget, at book value with no proceeds: line 0, 105 (Pro-rate), 106 and 199.
+  - Line 106 is the stake at fair value × the Closing rate of the Cycle's Rate Set, on `retained_interest_account`. It books once per (scenario, Cycle), in the `base` layer first, in every approved Cycle of the exit's year.
+  - A blank account or an unrated currency blocks the exit in that Cycle, and an ERROR names it.
+  - A later `equity` exit inside the same Cycle reverses line 106.
+  - The associate's share of profit is not budgeted until B2.
+  - The budget fingerprint goes to recipe v5: it hashes the disposal's retained-interest fields and `retained_interest_account`.
+- **Evidence.**
+  - Every change has a red commit before its fix. The commits are listed in each PR body.
+  - Review rounds: K2.4 three rounds, B1 one round plus a re-review of the fix. All findings were fixed.
+  - The live A/B on the local test sites passed for K2.4, End holding and B1. B1 covered cases A and D, the blocked case and the fingerprint. Existing consolidations and budgets showed 0 diffs.
+- **Upgrade.**
+  - Run `bench migrate`, then `reconcile_all`, then a build.
+  - After the deploy, every Approved Budget stamped with recipe v4 reads stale once. Re-approve it: cancel and amend the Cycle, then the declaration.
+- **Filed from the B1 live test** (both on main):
+  - konsolidat#440: a disposal at exactly book value fails `assert_disposal_gain_loss_exists`, which skips the FCTB.
+  - konsol#765: a script amend of a cancelled Business Disposal keeps `workflow_state` Cancelled.
+- **Next:** konsol#660 B2 (the budget picks up an associate's share of profit). The open HMDs: konsol#660 Q1–Q5, konsolidat#310 "one balance", and konsol#762 option B with #436.
+
 **Update (7 Dec 2026): a disposal that keeps a stake (konsolidat#310 Q2 B / Q3 B, K2) is MERGED. It is not deployed remotely.**
 
 Merged as a pair: konsolidat#431 (47a3c78c) and konsol#759 (7c663df9). Main CI is green in both repos: konsolidat 47754099541 and konsol 47754115376.
